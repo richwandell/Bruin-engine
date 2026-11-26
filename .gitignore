@@ -1,0 +1,29 @@
+# Rust build output
+/target/
+
+# Locally installed wasm-bindgen CLI (npm run setup)
+/.tools/
+
+# npm packages
+node_modules/
+
+# TypeScript and Vite build output
+dist/
+*.tsbuildinfo
+
+# Generated wasm bindings (npm run build:wasm)
+/sdk/wasm/
+
+# Test screenshots, downloaded sample models and other scratch files
+/tests/output/
+
+# Logs and local environment files
+*.log
+.env
+.env.*
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json

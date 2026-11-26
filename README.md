@@ -1,0 +1,275 @@
+# game-engine
+
+A small 3D game engine written in Rust, compiled to WebAssembly, rendering with
+WebGL2. Games are written in TypeScript.
+
+## Quick start
+
+Requires Rust (via rustup), Node and a browser with WebGL2. Tested with Rust
+1.100 and Node 24.
+
+```sh
+npm run setup   # once: wasm target, wasm-bindgen CLI (into ./.tools), npm packages
+npm run dev     # builds the engine and serves Acorn Island
+```
+
+## Demos
+
+Each demo is a self-contained project in its own folder under `examples`.
+
+| Folder | Run it with | What it shows |
+| --- | --- | --- |
+| [acorn-island](examples/acorn-island/src/main.ts) | `npm run dev:island` | An open world platform game: a squirrel, terraced terrain, wind blown grass, waves and swimming |
+| [orb-collector](examples/orb-collector/src/main.ts) | `npm run dev:orbs` | A small game: physics, lights, picking and model loading |
+| [character-animation](examples/character-animation/src/main.ts) | `npm run dev:character` | Animation clips and inverse kinematics; drop in your own character |
+
+## Writing a game
+
+```ts
+import { Engine } from "game-engine";
+
+const engine = await Engine.create(document.querySelector("canvas")!);
+
+const ground = engine.createPlane({ width: 20, depth: 20 });
+const box = engine.createBox();
+const red = engine.createMaterial({ color: "#e8484f", roughness: 0.4 });
+
+engine.spawn({ mesh: ground });
+// The visible plane has no thickness, so give physics a slab just beneath it.
+engine.spawn({
+  position: [0, -0.5, 0],
+  body: { type: "static", shape: { type: "box", size: [20, 1, 20] } },
+});
+
+const player = engine.spawn({
+  mesh: box,
+  material: red,
+  position: [0, 3, 0],
+  body: { shape: { type: "box", size: [1, 1, 1] } },
+});
+
+engine.camera.position = [0, 5, 10];
+engine.camera.lookAt([0, 0, 0]);
+
+engine.run(({ dt }) => {
+  const x = engine.input.axis("KeyA", "KeyD");
+  const [, vy] = player.velocity;
+  player.velocity = [x * 5, vy, 0];
+  if (engine.input.wasPressed("Space")) player.applyImpulse([0, 6, 0]);
+  player.rotate([0, 1, 0], dt);
+});
+```
+
+The canvas takes its size from CSS; the engine keeps the drawing buffer matched
+to it. For complete games, see the demos above.
+
+## Loading models
+
+```ts
+const robot = await engine.loadModel("models/robot.glb");
+
+const first = robot.instantiate({ position: [0, 0, 0] });
+const second = robot.instantiate({ position: [3, 0, 0], scale: 0.5 });
+first.find("Head")?.rotate([0, 1, 0], 0.5); // nodes keep their names
+
+console.log(robot.bounds.size, robot.warnings);
+robot.destroy(); // frees the meshes, materials and textures
+```
+
+`loadModel` takes a URL, a `File` or `Blob`, or the file's bytes. Instances share
+the model's meshes and materials. To give one physics, pass `body` to
+`instantiate`; the collider is centered on the model's origin, which is often at
+its feet. To place it differently, make an entity with the body and instantiate
+the model as its child, offset using `bounds`.
+
+To try a file, drag a `.glb` onto the Orb Collector window, or onto the
+character animation demo if it is an animated character.
+
+| Supported (glTF 2.0) | Not supported yet |
+| --- | --- |
+| `.glb`, and `.gltf` with relative or `data:` URIs | Morph targets (shape keys) |
+| Node hierarchy, shared meshes, sparse accessors | Draco and Meshopt compression, quantized meshes |
+| Triangles, strips and fans; vertex colors | Points and lines |
+| Metallic-roughness materials with all five texture maps | Other material extensions, texture transforms |
+| Opaque, cut-out and blended transparency | Textures on a second UV set, KTX2 textures |
+| `KHR_materials_unlit`, `KHR_materials_emissive_strength` | Cameras and lights stored in the file |
+| Skinned meshes, up to four joints per vertex | More joint influences (the first four are used) |
+| Translation, rotation and scale animation, all interpolation modes | Animation of material or other properties |
+
+A file that *requires* an unsupported extension is rejected. Other unsupported
+features are skipped and listed in `model.warnings`.
+
+## Character animation
+
+An instance of an animated model has an `animator`. Clips keep the names given in
+the file.
+
+```ts
+const knight = await engine.loadModel("models/knight.glb");
+const hero = knight.instantiate();
+const animator = hero.animator!;
+
+console.log(knight.animations); // e.g. ["Idle", "Walk", "Attack"]
+animator.play("Idle");
+
+engine.run(() => {
+  // Safe to call every frame: a clip that is already playing carries on.
+  animator.play(engine.input.isDown("KeyW") ? "Walk" : "Idle", { fade: 0.25 });
+});
+```
+
+For a one-off action, play it with `loop: false` and use `animator.onFinished`
+to return to what came before. Bones are ordinary entities, so attaching an item
+is just parenting: `sword.parent = hero.find("mixamorig:RightHand")!`. The item
+inherits the bone's scale, which some exporters set to 0.01.
+
+### Inverse kinematics
+
+IK adjusts the animated pose each frame so that part of the body meets a target,
+which can be a point or an entity to follow.
+
+```ts
+// Bend the arm (the hand's parent and grandparent) so the hand reaches a lever.
+const reach = engine.createLimbIK(hero.find("RightHand")!, { target: lever });
+reach.pole = [1, 0, -1]; // optional: a point the elbow bends toward
+reach.weight = 0.5; // blend between animation (0) and full IK (1)
+
+// Turn the head to watch an enemy, by at most 60 degrees.
+engine.createAimIK(hero.find("Head")!, { target: enemy, maxAngle: Math.PI / 3 });
+```
+
+Limb IK works on legs too, for planting feet. Create aim constraints right after
+instantiating, while the model is in its rest pose, and see `AimIKOptions` if the
+model does not face +Z.
+
+Moving the character through the world is up to your code: the engine plays
+whatever motion is in a clip, and does not turn it into movement of the root.
+See [the character demo](examples/character-animation/src/main.ts) for a complete controller.
+
+## Outdoor worlds
+
+### Characters on terrain
+
+A collider makes any mesh solid, and a character controller walks on it.
+
+```ts
+const ground = engine.spawn({ mesh: hills, material, collider: hills });
+
+const player = engine.spawn({ position: [0, 5, 0] }); // position is at the feet
+const body = engine.createCharacter(player, { radius: 0.35, height: 1.2 });
+
+engine.run(() => {
+  const [, vy] = body.velocity;
+  const jump = body.grounded && engine.input.wasPressed("Space");
+  body.velocity = [engine.input.axis("KeyA", "KeyD") * 4, jump ? 9 : vy, 0];
+});
+```
+
+It climbs slopes up to `maxSlope`, slides off steeper ones, stops at walls,
+steps up kerbs, follows the ground downhill and rides moving platforms.
+`body.ground` is what it stands on, and `engine.raycastColliders` keeps a camera
+out of the scenery. Characters, colliders and the rigid bodies of `addBody` share
+one physics world, so a character shoves loose crates and sets off sensors, and
+crates rest on terrain.
+
+### Sky, wind, water, terrain and foliage
+
+```ts
+engine.environment.setSky({ clouds: 0.5 }).setWind({ direction: [1, 0.4], strength: 0.8 });
+
+// Four tiling textures, chosen per vertex: grass, rock, sand and dirt.
+const land = engine.createMaterial({ terrain: { layers: [grass, rock, sand, dirt] } });
+
+// Waves follow the wind. Vertex red holds the depth of the water divided by 8.
+const sea = engine.createMaterial({ water: { waveHeight: 0.4 } });
+const bob = engine.waterHeight(sea, boat.position[0], boat.position[2]);
+
+// Bends in the wind: vertex alpha is 0 at the roots and 1 at the tips.
+const blades = engine.createMaterial({ sway: 0.3, fadeDistance: 60, doubleSided: true });
+engine.environment.setInteractor(player.position, 1); // grass parts around this
+```
+
+Pass data in vertex colors with `createMesh({ colorSpace: "linear", … })`.
+[Acorn Island](examples/acorn-island/src) uses all of this.
+
+## API
+
+Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
+`[x, y, z, w]`, colors as `"#rrggbb"`, `0xrrggbb` or `[r, g, b]` in `0..1`.
+
+| Object | What it does |
+| --- | --- |
+| `Engine` | `create`, `run`, `stop`, `step`, `render`, `destroy`, `stats` |
+| meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createMesh` (custom vertices) |
+| materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
+| textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
+| models | `loadModel`, `model.instantiate`, `model.animations`, `model.bounds`, `model.destroy` |
+| `entity.animator` | `play`, `stop`, `current`, `time`, `paused`, `duration`, `clips`, `onFinished` |
+| IK | `engine.createLimbIK`, `engine.createAimIK`; `target`, `weight`, `pole`, `maxAngle`, `destroy` |
+| `Entity` | `spawn`, `find`, `position`, `rotation`, `scale`, `setEuler`, `rotate`, `lookAt`, `parent`, `mesh`, `material`, `visible`, `castShadow`, `setLight`, `destroy` |
+| physics | `engine.gravity`, `entity.addBody` (sphere, box, capsule, cylinder, convex hull, mesh), `velocity`, `angularVelocity`, `applyImpulse`, `applyTorqueImpulse`, `onCollision` |
+| characters | `entity.setCollider`, `engine.createCharacter`, `raycastColliders`; `velocity`, `grounded`, `ground`, `gravityScale` |
+| queries | `engine.raycast`, `engine.pick`, `engine.find` |
+| `engine.camera` | `position`, `lookAt`, `setEuler`, `setPerspective`, `setOrthographic`, `screenRay` |
+| `engine.environment` | `setBackground`, `setSky`, `setSun`, `setAmbient`, `setFog`, `setWind`, `setInteractor` |
+| `engine.input` | `isDown`, `wasPressed`, `axis`, mouse buttons, `mouse`, `mouseDelta`, `wheelDelta`, pointer lock |
+
+Every option is documented on its TypeScript type.
+
+Two things worth knowing:
+
+- Vector getters return copies. Write `e.position = [1, 2, 3]`, not
+  `e.position[0] = 1`.
+- Meshes, materials and textures are not garbage collected. Call `destroy()` on
+  the ones you no longer need.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import, animation, skinning, IK, physics and characters (on Rapier), water waves, raycasting, culling, draw batching |
+| `crates/web` | WebGL2 renderer, shaders and wasm bindings |
+| `sdk` | The TypeScript API (npm package `game-engine`) |
+| `examples` | One folder per demo |
+| `scripts` | Build scripts, and the generator for the demos' models |
+| `tests/smoke.mjs` | Browser tests of the API against the demos |
+| `tests/samples.mjs` | Renders a folder of models to one image, for visual checks |
+
+## How it works
+
+Rust owns all engine state. TypeScript holds thin objects that refer to it by
+generational integer handles, so a stale reference throws rather than silently
+touching something else. Only numbers and typed arrays cross the wasm boundary
+during a frame.
+
+Physics is [Rapier](https://rapier.rs). Each frame runs your `update`, then
+animation, physics and characters at a fixed 120 Hz (rendering interpolates
+between steps) and inverse kinematics, then event handlers, then rendering. Skinned meshes, wind and waves are computed on
+the GPU. The
+renderer culls to the view, draws entities sharing a mesh and material in one
+instanced call, renders a shadow map for the sun, shades with a physically based
+model, and draws transparent objects back to front.
+
+## Tests
+
+```sh
+npm run test:rust      # engine logic, runs natively
+npm run test:browser   # builds, then drives the demos in headless Google Chrome
+npm test               # both
+```
+
+## Current limitations
+
+- Bodies and characters must not have a parent. Joints, compound shapes and
+  collision filtering, which Rapier supports, are not exposed yet.
+- The wasm file is about 1 MB compressed, mostly Rapier.
+- One shadow casting directional light, plus the 16 point lights nearest the
+  camera (without shadows).
+- One animation clip plays at a time (plus cross-fades); there are no per-bone
+  layers, such as waving while walking, and no root motion.
+- No morph targets, so no facial animation made with shape keys.
+- Characters block each other but do not push, and their feet are not placed on
+  slopes.
+- Water reflects the sky only, not the scenery.
+- No audio, particles, post-processing or environment maps. Without environment
+  maps, metals look flatter than in model viewers.

@@ -1,0 +1,397 @@
+import type { Engine as Core } from "../wasm/engine_wasm.js";
+import type { Animator } from "./animation.js";
+import { parseColor, type ColorInput, type Quat, type Vec3 } from "./math.js";
+import type { Material, Mesh } from "./resources.js";
+
+export type ShapeOptions =
+  | { type: "sphere"; radius: number }
+  /** `size` is the full width, height and depth. */
+  | { type: "box"; size: Readonly<Vec3> }
+  /** Upright. `height` includes the round ends. */
+  | { type: "capsule"; radius: number; height: number }
+  /** Upright. */
+  | { type: "cylinder"; radius: number; height: number }
+  /** The tightest convex shape around a mesh, such as a rock. */
+  | { type: "convexHull"; mesh: Mesh }
+  /** A mesh's exact triangles. For static and kinematic bodies only. */
+  | { type: "mesh"; mesh: Mesh };
+
+export interface BodyOptions {
+  /** Default `"dynamic"`. */
+  type?: "static" | "dynamic" | "kinematic";
+  /**
+   * Dimensions are in world units: the entity's scale applies only to the
+   * `convexHull` and `mesh` shapes.
+   */
+  shape: ShapeOptions;
+  /** Default 1. */
+  mass?: number;
+  /** Bounciness, `0..1`. Default 0. */
+  restitution?: number;
+  /** Default 0.5. */
+  friction?: number;
+  /** Default 1. */
+  gravityScale?: number;
+  /** Report collisions without blocking anything. */
+  sensor?: boolean;
+  /** Keep a dynamic body from rotating. */
+  lockRotation?: boolean;
+  /** Stop fast bodies passing through thin things. Default true. */
+  ccd?: boolean;
+  /** Slows movement over time. Default 0. */
+  linearDamping?: number;
+  /** Slows spinning over time. Default 0. */
+  angularDamping?: number;
+  velocity?: Readonly<Vec3>;
+  /** Radians per second about each axis. */
+  angularVelocity?: Readonly<Vec3>;
+}
+
+export interface PointLightOptions {
+  color?: ColorInput;
+  /** Default 8. */
+  intensity?: number;
+  /** Distance at which the light fades out completely. Default 10. */
+  range?: number;
+}
+
+export interface EntityOptions {
+  name?: string;
+  parent?: Entity;
+  mesh?: Mesh;
+  material?: Material;
+  position?: Readonly<Vec3>;
+  rotation?: Readonly<Quat>;
+  /** Alternative to `rotation`: radians about X, Y and Z. */
+  euler?: Readonly<Vec3>;
+  scale?: Readonly<Vec3> | number;
+  visible?: boolean;
+  castShadow?: boolean;
+  light?: PointLightOptions;
+  body?: BodyOptions;
+  /** See `entity.setCollider`. */
+  collider?: Mesh;
+}
+
+export interface Collision {
+  /** The entity whose handler is being called. */
+  entity: Entity;
+  /** May already be destroyed when `started` is false. */
+  other: Entity;
+  /** True when contact begins, false when it ends. */
+  started: boolean;
+}
+
+export type CollisionHandler = (collision: Collision) => void;
+
+const BODY_TYPES = { static: 0, dynamic: 1, kinematic: 2 } as const;
+const SHAPE_TYPES = {
+  sphere: 0,
+  box: 1,
+  capsule: 2,
+  cylinder: 3,
+  convexHull: 4,
+  mesh: 5,
+} as const;
+
+/**
+ * An object in the scene. Create one with `engine.spawn()`.
+ *
+ * Vector getters return copies: assign a new value (`e.position = [1, 2, 3]`)
+ * instead of mutating the returned array. Using a destroyed entity throws.
+ */
+export class Entity {
+  name = "";
+  /** Free for your game to use. */
+  readonly userData: Record<string, unknown> = {};
+
+  #mesh: Mesh | null = null;
+  #material: Material | null = null;
+  #parent: Entity | null = null;
+  #children = new Set<Entity>();
+  #visible = true;
+  #castShadow = true;
+  #alive = true;
+  #animator: Animator | null = null;
+  /** @internal Whether this is the root of a model instance. */
+  isModelRoot = false;
+  /** @internal */
+  readonly collisionHandlers = new Set<CollisionHandler>();
+
+  /** @internal */
+  constructor(
+    private readonly core: Core,
+    private readonly onDestroy: (ids: Uint32Array) => void,
+    readonly id: number,
+  ) {}
+
+  get alive(): boolean {
+    return this.#alive;
+  }
+
+  /** Plays animations. Set on the root of an instance of an animated model. */
+  get animator(): Animator | null {
+    return this.#animator;
+  }
+
+  /** @internal */
+  attachAnimator(animator: Animator): void {
+    this.#animator = animator;
+  }
+
+  // ----- transform ---------------------------------------------------------
+
+  /** Relative to the parent. */
+  get position(): Vec3 {
+    return toVec3(this.core.position(this.id));
+  }
+  set position([x, y, z]: Readonly<Vec3>) {
+    this.core.set_position(this.id, x, y, z);
+  }
+
+  get worldPosition(): Vec3 {
+    return toVec3(this.core.world_position(this.id));
+  }
+
+  get rotation(): Quat {
+    const q = this.core.rotation(this.id);
+    return [q[0]!, q[1]!, q[2]!, q[3]!];
+  }
+  set rotation([x, y, z, w]: Readonly<Quat>) {
+    this.core.set_rotation(this.id, x, y, z, w);
+  }
+
+  get scale(): Vec3 {
+    return toVec3(this.core.scale(this.id));
+  }
+  set scale(value: Readonly<Vec3> | number) {
+    const [x, y, z] = typeof value === "number" ? [value, value, value] : value;
+    this.core.set_scale(this.id, x, y, z);
+  }
+
+  /** Radians, applied as yaw (Y), then pitch (X), then roll (Z). */
+  setEuler(x: number, y: number, z: number): this {
+    this.core.set_euler(this.id, x, y, z);
+    return this;
+  }
+
+  /** Rotates by `angle` radians about an axis in the parent's space. */
+  rotate([x, y, z]: Readonly<Vec3>, angle: number): this {
+    this.core.rotate(this.id, x, y, z, angle);
+    return this;
+  }
+
+  translate([x, y, z]: Readonly<Vec3>): this {
+    const p = this.position;
+    this.position = [p[0] + x, p[1] + y, p[2] + z];
+    return this;
+  }
+
+  /** Turns the entity's -Z axis toward a world space point. */
+  lookAt([x, y, z]: Readonly<Vec3>): this {
+    this.core.look_at(this.id, x, y, z);
+    return this;
+  }
+
+  // ----- appearance --------------------------------------------------------
+
+  get mesh(): Mesh | null {
+    return this.#mesh?.destroyed ? null : this.#mesh;
+  }
+  set mesh(mesh: Mesh | null) {
+    this.core.set_mesh(this.id, mesh?.id ?? 0);
+    this.#mesh = mesh;
+  }
+
+  /** `null` uses the plain default material. */
+  get material(): Material | null {
+    return this.#material?.destroyed ? null : this.#material;
+  }
+  set material(material: Material | null) {
+    this.core.set_material(this.id, material?.id ?? 0);
+    this.#material = material;
+  }
+
+  /** Hiding an entity also hides its descendants. */
+  get visible(): boolean {
+    return this.#visible;
+  }
+  set visible(visible: boolean) {
+    this.core.set_visible(this.id, visible);
+    this.#visible = visible;
+  }
+
+  get castShadow(): boolean {
+    return this.#castShadow;
+  }
+  set castShadow(cast: boolean) {
+    this.core.set_cast_shadow(this.id, cast);
+    this.#castShadow = cast;
+  }
+
+  /** Attaches a point light to this entity, or removes it with `null`. */
+  setLight(light: PointLightOptions | null): this {
+    if (light === null) {
+      this.core.remove_point_light(this.id);
+    } else {
+      const color = parseColor(light.color ?? "#ffffff");
+      this.core.set_point_light(this.id, ...color, light.intensity ?? 8, light.range ?? 10);
+    }
+    return this;
+  }
+
+  /**
+   * Makes the entity solid to characters and `raycastColliders`, using a mesh's
+   * triangles placed by the entity's transform. It need not be the visible mesh,
+   * and `null` removes it. Moving the entity moves the collider.
+   */
+  setCollider(mesh: Mesh | null): this {
+    this.core.set_collider(this.id, mesh?.id ?? 0);
+    return this;
+  }
+
+  // ----- hierarchy ---------------------------------------------------------
+
+  get parent(): Entity | null {
+    return this.#parent;
+  }
+  /** The local transform is kept. Entities with a physics body cannot have a parent. */
+  set parent(parent: Entity | null) {
+    if (parent && !parent.alive) throw new Error("The parent entity has been destroyed");
+    this.core.set_parent(this.id, parent?.id ?? 0);
+    if (this.#parent) this.#parent.#children.delete(this);
+    if (parent) parent.#children.add(this);
+    this.#parent = parent;
+  }
+
+  get children(): readonly Entity[] {
+    return [...this.#children];
+  }
+
+  /** The nearest descendant with this name, searching level by level. */
+  find(name: string): Entity | undefined {
+    const queue = [...this.#children];
+    for (let i = 0; i < queue.length; i++) {
+      const entity = queue[i]!;
+      if (entity.name === name) return entity;
+      queue.push(...entity.#children);
+    }
+    return undefined;
+  }
+
+  // ----- physics -----------------------------------------------------------
+
+  /**
+   * Adds or replaces this entity's rigid body. Once it has one, physics moves
+   * and rotates the entity; setting `position` or `rotation` teleports it.
+   */
+  addBody(options: BodyOptions): this {
+    const { shape } = options;
+    let [x, y, z, mesh] = [0, 0, 0, 0];
+    switch (shape.type) {
+      case "sphere":
+        x = shape.radius;
+        break;
+      case "box":
+        [x, y, z] = [shape.size[0] / 2, shape.size[1] / 2, shape.size[2] / 2];
+        break;
+      case "capsule":
+      case "cylinder":
+        [x, y] = [shape.radius, shape.height];
+        break;
+      default:
+        mesh = shape.mesh.id;
+    }
+    this.core.add_body(
+      this.id,
+      BODY_TYPES[options.type ?? "dynamic"],
+      SHAPE_TYPES[shape.type],
+      x,
+      y,
+      z,
+      mesh,
+      options.mass ?? 1,
+      options.restitution ?? 0,
+      options.friction ?? 0.5,
+      options.gravityScale ?? 1,
+      options.sensor ?? false,
+      options.lockRotation ?? false,
+      options.ccd ?? true,
+      options.linearDamping ?? 0,
+      options.angularDamping ?? 0,
+    );
+    if (options.velocity) this.velocity = options.velocity;
+    if (options.angularVelocity) this.angularVelocity = options.angularVelocity;
+    return this;
+  }
+
+  removeBody(): this {
+    this.core.remove_body(this.id);
+    return this;
+  }
+
+  get hasBody(): boolean {
+    return this.core.has_body(this.id);
+  }
+
+  /** Units per second. Requires a body. */
+  get velocity(): Vec3 {
+    return toVec3(this.core.velocity(this.id));
+  }
+  set velocity([x, y, z]: Readonly<Vec3>) {
+    this.core.set_velocity(this.id, x, y, z);
+  }
+
+  /** Radians per second about each world axis. Requires a body. */
+  get angularVelocity(): Vec3 {
+    return toVec3(this.core.angular_velocity(this.id));
+  }
+  set angularVelocity([x, y, z]: Readonly<Vec3>) {
+    this.core.set_angular_velocity(this.id, x, y, z);
+  }
+
+  /**
+   * Instantly changes a dynamic body's motion. Applied at a world space `point`
+   * away from its middle, it also sets the body spinning.
+   */
+  applyImpulse([x, y, z]: Readonly<Vec3>, point?: Readonly<Vec3>): this {
+    if (point) this.core.apply_impulse_at(this.id, x, y, z, point[0], point[1], point[2]);
+    else this.core.apply_impulse(this.id, x, y, z);
+    return this;
+  }
+
+  /** Instantly changes how a dynamic body spins. */
+  applyTorqueImpulse([x, y, z]: Readonly<Vec3>): this {
+    this.core.apply_torque_impulse(this.id, x, y, z);
+    return this;
+  }
+
+  /** Called when this entity's body starts or stops touching another. Returns an unsubscribe function. */
+  onCollision(handler: CollisionHandler): () => void {
+    this.collisionHandlers.add(handler);
+    return () => this.collisionHandlers.delete(handler);
+  }
+
+  // ----- lifetime ----------------------------------------------------------
+
+  /** Destroys this entity and all of its descendants. Safe to call twice. */
+  destroy(): void {
+    if (!this.#alive) return;
+    const removed = this.core.despawn(this.id);
+    if (this.#parent) this.#parent.#children.delete(this);
+    this.onDestroy(removed);
+  }
+
+  /** @internal */
+  markDestroyed(): void {
+    this.#alive = false;
+    this.#children.clear();
+    this.#parent = null;
+    this.collisionHandlers.clear();
+    this.#animator = null;
+  }
+}
+
+function toVec3(values: Float32Array): Vec3 {
+  return [values[0]!, values[1]!, values[2]!];
+}

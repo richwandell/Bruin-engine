@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acorn Island</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #7cc3ee;
+        font: 14px/1.5 ui-rounded, system-ui, sans-serif;
+        color: #fff;
+      }
+      canvas#view {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+      .hud {
+        position: fixed;
+        pointer-events: none;
+        text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+      }
+      #score {
+        top: 14px;
+        left: 18px;
+        font-size: 30px;
+        font-weight: 800;
+      }
+      #score small {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        opacity: 0.9;
+      }
+      #map {
+        position: fixed;
+        top: 14px;
+        right: 14px;
+        width: 180px;
+        height: 180px;
+        border: 3px solid rgb(255 255 255 / 85%);
+        border-radius: 50%;
+        box-shadow: 0 3px 12px rgb(0 0 0 / 35%);
+        pointer-events: none;
+      }
+      #banner {
+        top: 17%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 34px;
+        font-weight: 800;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.35s,
+          transform 0.35s;
+      }
+      #banner.show {
+        opacity: 1;
+        transform: none;
+      }
+      #help {
+        bottom: 12px;
+        left: 18px;
+        font-size: 13px;
+      }
+      #stats {
+        bottom: 12px;
+        right: 16px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.8;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(#58a9e6, #b9e4f8);
+        font-size: 24px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="score" class="hud"><small>Golden acorns</small><span id="count"></span></div>
+    <canvas id="map" width="180" height="180" aria-label="World map"></canvas>
+    <div id="banner" class="hud" role="status"></div>
+    <div id="help" class="hud">
+      <div><b>WASD</b> walk · <b>Shift</b> run · <b>Space</b> jump (chain three while moving)</div>
+      <div><b>Drag</b> or <b>Q E</b> turn camera · <b>Scroll</b> zoom · <b>C</b> camera behind</div>
+      <div><b>G</b> change the wind · <b>R</b> return to start · Stand still to sit</div>
+    </div>
+    <div id="stats" class="hud"></div>
+    <div id="loading">Loading…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

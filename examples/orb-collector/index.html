@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orb Collector</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #14171f;
+        font: 14px/1.5 system-ui, sans-serif;
+        color: #eef;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+      .panel {
+        position: fixed;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: rgb(0 0 0 / 45%);
+        pointer-events: none;
+      }
+      #hud {
+        top: 12px;
+        left: 12px;
+        max-width: 480px;
+      }
+      #score {
+        font-size: 20px;
+        font-weight: 600;
+      }
+      #message:not(:empty) {
+        margin-top: 6px;
+        color: #ffd479;
+      }
+      #stats {
+        top: 12px;
+        right: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+    <div id="hud" class="panel">
+      <div id="score">Loading…</div>
+      <div>WASD / arrows: roll · Space: jump · R: restart</div>
+      <div>Drag: orbit · Scroll: zoom · Click: shove a crate</div>
+      <div>Drop a .glb file here to add it to the game</div>
+      <div id="message"></div>
+    </div>
+    <div id="stats" class="panel"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
