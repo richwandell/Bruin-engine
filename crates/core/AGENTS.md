@@ -18,13 +18,15 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `physics.rs` | Rapier world: bodies, colliders, events, interpolation |
 | `character.rs` | Kinematic character controller |
 | `raycast.rs` | Triangle accurate rays against visible meshes |
+| `bvh.rs` | Bounding volume hierarchy for stackless traversal |
+| `tracing.rs` | The ray traced scene as flat arrays, and which entities are in it |
 | `water.rs` | Gerstner waves |
 | `culling.rs` | Frustum tests |
 | `render_list.rs` | Culling, instancing batches, light selection, transparency order |
 | `color.rs` | sRGB and linear conversion |
 
-Tests are in `mod tests` at the bottom of each file, except `model/tests.rs`
-and `physics/tests.rs`.
+Tests are in `mod tests` at the bottom of each file, except `model/tests.rs`,
+`physics/tests.rs` and `tracing/tests.rs`.
 
 ## Rules
 
@@ -38,6 +40,11 @@ and `physics/tests.rs`.
   fixed at 120 Hz, at most 12 per frame, and rendering interpolates.
 - `water.rs` must stay in step with `../web/src/shaders/water.vert`, or objects
   stop floating on the drawn surface.
+- `tracing.rs` lays out the arrays that `../web/src/shaders/tracing.glsl` reads.
+  Change them together; `TraceScene::occluded` walks them as the shader does, so
+  tests can check the format against testing every triangle.
+- An entity casts its shadow by ray or by the shadow map, never neither:
+  `TraceScene::covers` must agree with what `update` puts in.
 - IK is undone at the start of each step and solved again at the end, so
   corrections never accumulate.
 - `MAX_POINT_LIGHTS` and `FLOATS_PER_INSTANCE` in `render_list.rs` are mirrored

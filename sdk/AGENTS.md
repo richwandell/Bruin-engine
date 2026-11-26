@@ -38,7 +38,8 @@ const engine = await Engine.create(canvas, { antialias, autoResize, maxPixelRati
 // frame loop
 engine.run(({ dt, time, index }) => {});  engine.stop();  engine.destroy();
 engine.step(dt);  engine.render();        // custom loops
-engine.time; engine.stats;                // { drawCalls, triangles, entities }
+engine.time; engine.stats;                // { drawCalls, triangles, entities, tracedInstances, tracedTriangles }
+engine.setRayTracing({ shadows });  engine.setRayTracing(null);  engine.rayTracing;
 
 // resources
 engine.createBox({ width, height, depth });  engine.createPlane({ width, depth });
@@ -192,6 +193,18 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   into larger meshes, but split big worlds into chunks so that culling works.
   Each transparent object costs its own draw call and casts no shadow.
 - A smaller `shadowExtent` gives sharper shadows over a smaller area.
+
+**Ray tracing** (experimental, off by default)
+
+- `setRayTracing({})` traces sharp sun shadows over any distance for rigid,
+  solid casters. Skinned, swaying, cut-out and fading ones stay in the shadow
+  map, and transparent ones and water cast nothing.
+- It can cost up to about four times the frame time (measured on an Apple M3 at
+  720p and 1080p). Make it a player choice, and measure.
+- A mesh's hierarchy is built when rays first need it, and destroying a traced
+  mesh uploads them all again. Create meshes at load, not during play.
+- Rays hold up to about a million triangles across distinct meshes. Beyond that,
+  further meshes use the shadow map.
 
 ## Changing the SDK
 

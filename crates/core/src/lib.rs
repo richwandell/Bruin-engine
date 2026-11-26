@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod arena;
+pub mod bvh;
 pub mod camera;
 pub mod character;
 pub mod color;
@@ -17,6 +18,7 @@ pub mod raycast;
 pub mod render_list;
 pub mod scene;
 pub mod skin;
+pub mod tracing;
 pub mod water;
 
 pub use glam;

@@ -65,9 +65,9 @@ pub type Uniform = Option<WebGlUniformLocation>;
 
 /// Declares a struct of uniform locations looked up by field name.
 macro_rules! uniforms {
-    ($name:ident { $($field:ident),* $(,)? }) => {
-        struct $name {
-            $($field: crate::gl::Uniform,)*
+    ($visibility:vis $name:ident { $($field:ident),* $(,)? }) => {
+        $visibility struct $name {
+            $($visibility $field: crate::gl::Uniform,)*
         }
 
         impl $name {

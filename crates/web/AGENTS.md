@@ -8,6 +8,7 @@ which writes the JS bindings to `sdk/wasm`.
 | `lib.rs` | The `wasm_bindgen` API: thin, handle based calls into `engine-core` |
 | `renderer.rs` | WebGL2 resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
+| `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |
 | `shaders/` | GLSL ES 3.0, joined at compile time by `include_str!` |
 
 | Shader | Role |
@@ -19,6 +20,7 @@ which writes the JS bindings to `sdk/wasm`.
 | `sky.vert`, `sky.glsl`, `sky.frag` | Sky and clouds, also reflected by water |
 | `lighting.glsl` | PBR shading, shadows, fog, tone mapping |
 | `noise.glsl` | Shared value noise |
+| `tracing.glsl` | Shadow rays through the scene's hierarchies |
 | `shadow.vert`, `shadow.frag` | Sun depth pass |
 
 ## Frame
@@ -35,7 +37,12 @@ front (water first).
 - GPU objects are only a cache of CPU data: anything new must be rebuilt in
   `Renderer::restore` after a lost context.
 - Some constants are duplicated between Rust and GLSL: vertex attribute
-  locations, `JOINT_TEXTURE_WIDTH`, `MAX_POINT_LIGHTS`.
+  locations, `JOINT_TEXTURE_WIDTH`, `MAX_POINT_LIGHTS`, the 2048 wide rows of the
+  ray tracing textures.
+- Rays give up after a fixed number of visits (`tracing.glsl`), which would show
+  as missing shadows. Check that when changing how hierarchies are built.
+- Measure ray tracing on a real GPU (`--use-angle=metal` on a Mac), not the
+  software renderer.
 - Public calls take sRGB colors; lighting is linear.
 - Return `JsError` for bad calls from JavaScript; do not panic.
 - `wasm-bindgen` is pinned in `Cargo.toml` and must match the CLI in `.tools`.

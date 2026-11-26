@@ -4,6 +4,7 @@ use crate::culling::Frustum;
 use crate::environment::PointLight;
 use crate::material::Surface;
 use crate::scene::Scene;
+use crate::tracing::TraceScene;
 use glam::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
@@ -64,8 +65,15 @@ impl RenderList {
     }
 
     /// Builds the frame. `shadow_matrix` is `None` when shadows are off.
-    /// Call [`Scene::update_world_transforms`] first.
-    pub fn build(scene: &Scene, view_projection: Mat4, shadow_matrix: Option<Mat4>) -> Self {
+    /// Entities that `traced` covers cast their shadows by ray tracing, so they
+    /// are left out of the shadow map. Call [`Scene::update_world_transforms`]
+    /// first.
+    pub fn build(
+        scene: &Scene,
+        view_projection: Mat4,
+        shadow_matrix: Option<Mat4>,
+        traced: Option<&TraceScene>,
+    ) -> Self {
         let view = Frustum::new(view_projection);
         let light_view = shadow_matrix.map(Frustum::new);
         let eye = scene.camera.position;
@@ -124,6 +132,7 @@ impl RenderList {
 
             let casts = entity.cast_shadow
                 && !blended
+                && !traced.is_some_and(|t| t.covers(scene, entity))
                 && light_view
                     .as_ref()
                     .is_some_and(|l| l.intersects(bounds, world));
@@ -212,7 +221,7 @@ mod tests {
         spawn(-9.0, Some(glass));
         scene.update_world_transforms(1.0);
 
-        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None);
+        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None, None);
         assert_eq!(list.opaque.len(), 1);
         assert_eq!(list.opaque[0].instance_count, 2);
         assert!(list.shadow.is_empty());

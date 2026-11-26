@@ -5,6 +5,7 @@
 
 mod gl;
 mod renderer;
+mod tracer;
 
 use engine_core::animation::PlayOptions;
 use engine_core::camera::Projection;
@@ -152,12 +153,20 @@ impl Engine {
         self.renderer.restore().map_err(error)
     }
 
-    /// `[draw calls, triangles, entities]` for the last frame.
+    /// Whether rigid geometry casts the sun's shadows by ray tracing.
+    pub fn set_ray_traced_shadows(&mut self, enabled: bool) {
+        self.renderer.set_ray_traced_shadows(enabled);
+    }
+
+    /// `[draw calls, triangles, entities, traced instances, traced triangles]`
+    /// for the last frame.
     pub fn stats(&self) -> Vec<u32> {
         vec![
             self.renderer.stats.draw_calls,
             self.renderer.stats.triangles,
             self.scene.entities.len() as u32,
+            self.renderer.stats.traced_instances,
+            self.renderer.stats.traced_triangles,
         ]
     }
 

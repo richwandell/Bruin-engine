@@ -61,8 +61,8 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuse, vec3 f0, float r
   return (diffuse * (1.0 - f) + f * d * vis * PI) * radiance * n_l;
 }
 
-float sun_visibility(vec3 n) {
-  if (!u_shadows) return 1.0;
+// The share of the sun that the shadow map lets through.
+float mapped_visibility(vec3 n) {
   vec4 clip = u_shadow_matrix * vec4(v_world + n * u_shadow_normal_bias, 1.0);
   vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
   if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
@@ -78,6 +78,18 @@ float sun_visibility(vec3 n) {
   vec2 edge = abs(p.xy - 0.5) * 2.0;
   float fade = smoothstep(0.85, 1.0, max(edge.x, edge.y));
   return mix(sum / 9.0, 1.0, fade);
+}
+
+// Rigid geometry is traced when ray tracing is on, and everything else casts
+// through the shadow map, so a surface is lit only if both allow it.
+float sun_visibility(vec3 n) {
+  if (!u_shadows) return 1.0;
+  float visible = mapped_visibility(n);
+  // Surfaces facing away get no sunlight whatever is in the way.
+  if (!u_ray_shadows || visible <= 0.0 || dot(n, u_sun_direction) >= 0.0) return visible;
+  // Start just off the surface, so that it does not shadow itself.
+  float lift = 0.004 + 0.0004 * distance(v_world, u_camera_position);
+  return blocked(v_world + n * lift, -u_sun_direction) ? 0.0 : visible;
 }
 
 // Linear light leaving the surface. `geometric` is the normal without any

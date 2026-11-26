@@ -542,6 +542,104 @@ try {
     assert.deepEqual(await center(), { pixel: [255, 0, 255, 255], error: 0 });
   });
 
+  await check("ray traced shadows reach beyond the shadow map and follow the scene", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      engine.stop();
+      engine.environment
+        .setFog(null)
+        .setSun({ direction: [1, -1, 0], intensity: 1, shadows: true, shadowExtent: 1 });
+      engine.camera.setOrthographic({ height: 20 }).setEuler(-Math.PI / 2, 0, 0);
+      engine.camera.position = [500, 30, 0];
+      const floorMesh = engine.createPlane({ width: 60, depth: 60 });
+      const boxMesh = engine.createBox({ width: 4, height: 1, depth: 4 });
+      const floor = engine.spawn({ mesh: floorMesh, position: [500, 0, 0] });
+      // Its shadow falls 8 units along +X.
+      const box = engine.spawn({ mesh: boxMesh, position: [500, 8, 0] });
+
+      /** Brightness of the floor at a distance along X from the middle. */
+      const light = (x) => {
+        engine.render();
+        const { width, height } = engine.canvas;
+        const copy = document.createElement("canvas");
+        copy.width = width;
+        copy.height = height;
+        const context = copy.getContext("2d");
+        context.drawImage(engine.canvas, 0, 0);
+        const scale = height / 20;
+        return context.getImageData(width / 2 + x * scale, height / 2, 1, 1).data[1];
+      };
+      const read = () => ({ shadow: light(8), open: light(-8), stats: engine.stats });
+      const out = { off: read() };
+      engine.setRayTracing({});
+      out.setting = engine.rayTracing;
+      out.on = read();
+      box.position = [492, 8, 0];
+      out.moved = { there: light(0), gone: light(8) };
+      box.position = [500, 8, 0];
+      box.scale = [1, 1, 1];
+
+      // Materials that rays skip leave the shadow to the map, which is too small here.
+      const swaying = engine.createMaterial({ sway: 0.1 });
+      box.material = swaying;
+      out.swaying = read();
+      box.material = null;
+      box.castShadow = false;
+      out.shadowless = read();
+      box.castShadow = true;
+      engine.environment.setSun({ shadows: false });
+      out.sunOff = read();
+      engine.environment.setSun({ shadows: true });
+
+      // Destroying a mesh moves the others within the ray tracing data.
+      floorMesh.destroy();
+      floor.mesh = engine.createPlane({ width: 60, depth: 60 });
+      out.rebuilt = read();
+      boxMesh.destroy();
+      out.destroyed = read();
+      box.mesh = engine.createSphere({ radius: 2 });
+      out.replaced = read();
+
+      const lose = engine.canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+      const event = (name) =>
+        new Promise((resolve) => engine.canvas.addEventListener(name, resolve, { once: true }));
+      const lost = event("webglcontextlost");
+      lose.loseContext();
+      await lost;
+      const restored = event("webglcontextrestored");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      lose.restoreContext();
+      await restored;
+      out.restored = read();
+
+      engine.setRayTracing(null);
+      out.offAgain = read();
+      out.settingOff = engine.rayTracing;
+      out.error = engine.canvas.getContext("webgl2").getError();
+
+      floor.destroy();
+      box.destroy();
+      engine.camera.setPerspective({});
+      engine.environment.setFog({ near: 30, far: 65 }).setSun({ direction: [-0.5, -1, -0.35], shadowExtent: 24 });
+      return out;
+    });
+    const lit = ({ shadow, open }) => shadow > open - 8;
+    const shaded = ({ shadow, open }) => shadow < open - 40;
+    const say = (key) => `${key}: ${JSON.stringify(result[key])}`;
+    for (const key of ["off", "swaying", "shadowless", "sunOff", "destroyed", "offAgain"]) {
+      assert.ok(lit(result[key]), say(key));
+    }
+    for (const key of ["on", "rebuilt", "replaced", "restored"]) assert.ok(shaded(result[key]), say(key));
+    assert.ok(result.moved.there < result.moved.gone - 40, say("moved"));
+    assert.deepEqual(result.setting, { shadows: true });
+    assert.equal(result.settingOff, null);
+    assert.equal(result.off.stats.tracedInstances, 0);
+    assert.ok(result.on.stats.tracedInstances > 2, say("on"));
+    assert.ok(result.on.stats.tracedTriangles > 12, say("on"));
+    assert.equal(result.offAgain.stats.tracedInstances, 0);
+    assert.equal(result.error, 0);
+  });
+
   await check("a dropped model file is added to the game", async () => {
     await page.reload();
     await loaded();

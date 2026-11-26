@@ -191,6 +191,27 @@ engine.environment.setInteractor(player.position, 1); // grass parts around this
 Pass data in vertex colors with `createMesh({ colorSpace: "linear", … })`.
 Acorn Island, a game kept in its own folder beside the engine, uses all of this.
 
+## Ray traced shadows
+
+```ts
+engine.setRayTracing({ shadows: true }); // null turns it off again
+```
+
+This is experimental and off by default. Rigid, solid geometry then casts sharp
+sun shadows over any distance, found by tracing a ray from every lit pixel in
+the fragment shader. Skinned, swaying, cut-out and fading casters keep using the
+shadow map, so their shadows still stop `shadowExtent` from the view.
+
+It is expensive. Median frame times on an Apple M3 at 1920×1080, over five runs
+of two views each:
+
+| Game | Off | On |
+| --- | --- | --- |
+| Acorn Island | 6–14 ms | about 16 ms |
+| Street Takeover | 8–13 ms | 23–32 ms |
+
+Single runs varied by up to a factor of two.
+
 ## API
 
 Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
@@ -199,6 +220,7 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | Object | What it does |
 | --- | --- |
 | `Engine` | `create`, `run`, `stop`, `step`, `render`, `destroy`, `stats` |
+| ray tracing | `engine.setRayTracing`, `engine.rayTracing` |
 | meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createMesh` (custom vertices) |
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
 | textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
@@ -226,7 +248,7 @@ Two things worth knowing:
 
 | Path | Contents |
 | --- | --- |
-| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import, animation, skinning, IK, physics and characters (on Rapier), water waves, raycasting, culling, draw batching |
+| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import, animation, skinning, IK, physics and characters (on Rapier), water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/web` | WebGL2 renderer, shaders and wasm bindings |
 | `sdk` | The TypeScript API (npm package `game-engine`) |
 | `examples` | One folder per demo |
@@ -264,6 +286,8 @@ npm test               # both
 - The wasm file is about 1 MB compressed, mostly Rapier.
 - One shadow casting directional light, plus the 16 point lights nearest the
   camera (without shadows).
+- Ray tracing covers sun shadows only, runs at full resolution, and does not see
+  skinned or swaying geometry.
 - One animation clip plays at a time (plus cross-fades); there are no per-bone
   layers, such as waving while walking, and no root motion.
 - No morph targets, so no facial animation made with shape keys.

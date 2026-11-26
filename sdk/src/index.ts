@@ -13,6 +13,8 @@ export type {
   PixelData,
   RaycastHit,
   RaycastOptions,
+  RayTracingOptions,
+  RenderStats,
 } from "./engine.js";
 export { Entity } from "./entity.js";
 export type {

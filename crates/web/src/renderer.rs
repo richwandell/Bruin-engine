@@ -2,6 +2,7 @@
 //! cache of GPU objects that can be rebuilt after a lost context.
 
 use crate::gl::{self, uniforms};
+use crate::tracer::Tracer;
 use engine_core::arena::Arena;
 use engine_core::camera::Projection;
 use engine_core::geometry::Geometry;
@@ -48,7 +49,7 @@ macro_rules! fragment_shader {
 }
 
 // One set of names for every program; those a program lacks are simply unset.
-uniforms!(Uniforms {
+uniforms!(pub(crate) Uniforms {
     // per frame
     view_proj,
     inverse_view_proj,
@@ -70,6 +71,12 @@ uniforms!(Uniforms {
     shadow_map,
     shadow_matrix,
     shadow_normal_bias,
+    ray_shadows,
+    trace_end,
+    scene_nodes,
+    scene_instances,
+    mesh_nodes,
+    mesh_triangles,
     fog,
     fog_color,
     fog_range,
@@ -180,6 +187,9 @@ struct GpuMesh {
 pub struct Stats {
     pub draw_calls: u32,
     pub triangles: u32,
+    /// What rays could hit, when ray tracing.
+    pub traced_instances: u32,
+    pub traced_triangles: u32,
 }
 
 /// GPU objects that do not depend on the scene.
@@ -201,17 +211,28 @@ impl Resources {
         let standard = Program::new(
             gl,
             vertex_shader!("noise.glsl", "common.vert.glsl", "mesh.vert"),
-            fragment_shader!("noise.glsl", "lighting.glsl", "mesh.frag"),
+            fragment_shader!("noise.glsl", "tracing.glsl", "lighting.glsl", "mesh.frag"),
         )?;
         let terrain = Program::new(
             gl,
             vertex_shader!("noise.glsl", "common.vert.glsl", "mesh.vert"),
-            fragment_shader!("noise.glsl", "lighting.glsl", "terrain.frag"),
+            fragment_shader!(
+                "noise.glsl",
+                "tracing.glsl",
+                "lighting.glsl",
+                "terrain.frag"
+            ),
         )?;
         let water = Program::new(
             gl,
             vertex_shader!("water.vert"),
-            fragment_shader!("noise.glsl", "sky.glsl", "lighting.glsl", "water.frag"),
+            fragment_shader!(
+                "noise.glsl",
+                "sky.glsl",
+                "tracing.glsl",
+                "lighting.glsl",
+                "water.frag"
+            ),
         )?;
         let sky = Program::new(
             gl,
@@ -476,6 +497,7 @@ struct Frame<'a> {
     list: &'a RenderList,
     view_projection: Mat4,
     shadow_matrix: Option<Mat4>,
+    tracer: Option<&'a Tracer>,
 }
 
 impl Frame<'_> {
@@ -533,6 +555,11 @@ impl Frame<'_> {
             gl.uniform1f(u.shadow_normal_bias.as_ref(), texel * 1.5);
         }
 
+        gl.uniform1i(u.ray_shadows.as_ref(), self.tracer.is_some() as i32);
+        if let Some(tracer) = self.tracer {
+            tracer.set_uniforms(gl, u);
+        }
+
         gl.uniform1i(u.fog.as_ref(), env.fog.is_some() as i32);
         if let Some(fog) = env.fog {
             uniform_vec3(gl, &u.fog_color, fog.color);
@@ -557,6 +584,8 @@ pub struct Renderer {
     resources: Resources,
     meshes: HashMap<u32, GpuMesh>,
     textures: Arena<Texture>,
+    /// Present while ray traced shadows are on.
+    tracer: Option<Tracer>,
     pub stats: Stats,
 }
 
@@ -570,8 +599,17 @@ impl Renderer {
             resources,
             meshes: HashMap::new(),
             textures: Arena::new(),
+            tracer: None,
             stats: Stats::default(),
         })
+    }
+
+    pub fn set_ray_traced_shadows(&mut self, enabled: bool) {
+        if enabled {
+            self.tracer.get_or_insert_with(Tracer::default);
+        } else if let Some(mut tracer) = self.tracer.take() {
+            tracer.release(&self.gl);
+        }
     }
 
     pub fn resize(&self, width: u32, height: u32) {
@@ -627,6 +665,9 @@ impl Renderer {
     /// Rebuilds every GPU object after `webglcontextrestored`.
     pub fn restore(&mut self) -> Result<(), String> {
         self.meshes.clear();
+        if let Some(tracer) = &mut self.tracer {
+            tracer.lost();
+        }
         self.resources = Resources::new(&self.gl)?;
         for (_, texture) in self.textures.iter_mut() {
             texture.gpu = Some(upload_texture(&self.gl, &texture.source, texture.sampling)?);
@@ -657,8 +698,16 @@ impl Renderer {
                     .sun
                     .shadow_matrix(&scene.camera, SHADOW_MAP_SIZE)
             });
-        let list = RenderList::build(scene, view_projection, shadow_matrix);
         self.stats = Stats::default();
+        // Rays only serve the sun's shadows, so skip the work without those.
+        let tracer = self.tracer.as_mut().filter(|_| shadow_matrix.is_some());
+        let traced = tracer.map(|tracer| {
+            tracer.update(&self.gl, scene);
+            self.stats.traced_instances = tracer.scene.entities as u32;
+            self.stats.traced_triangles = tracer.scene.instanced_triangles as u32;
+            &tracer.scene
+        });
+        let list = RenderList::build(scene, view_projection, shadow_matrix, traced);
 
         // Upload meshes on first use.
         for batch in list
@@ -695,16 +744,20 @@ impl Renderer {
         // Context wide value of the color attribute where no buffer is enabled.
         gl.vertex_attrib4f(COLOR_ATTRIBUTE, 1.0, 1.0, 1.0, 1.0);
 
+        // Lent to the frame while the passes, which need the renderer, run.
+        let tracer = self.tracer.take();
         let frame = Frame {
             scene,
             list: &list,
             view_projection,
             shadow_matrix,
+            tracer: tracer.as_ref().filter(|_| shadow_matrix.is_some()),
         };
         if let Some(matrix) = shadow_matrix {
             self.shadow_pass(frame, matrix);
         }
         self.main_pass(frame);
+        self.tracer = tracer;
         self.gl.bind_vertex_array(None);
     }
 
@@ -753,6 +806,7 @@ impl Renderer {
         let from_sun = Frame {
             view_projection: matrix,
             shadow_matrix: None,
+            tracer: None,
             ..frame
         };
         from_sun.set_uniforms(gl, u);

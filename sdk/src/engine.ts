@@ -30,6 +30,15 @@ export interface EngineOptions {
   wasmUrl?: InitInput;
 }
 
+export interface RayTracingOptions {
+  /**
+   * Rigid, solid geometry casts sharp sun shadows over any distance by tracing a
+   * ray from every lit pixel. Skinned, swaying, cut-out and fading casters keep
+   * using the shadow map. It costs much more GPU time. Default true.
+   */
+  shadows?: boolean;
+}
+
 export interface Frame {
   /** Seconds since the previous frame, capped at 0.1. */
   dt: number;
@@ -37,6 +46,16 @@ export interface Frame {
   time: number;
   /** Frame counter starting at 0. */
   index: number;
+}
+
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  entities: number;
+  /** Entities that rays can hit. 0 unless ray tracing. */
+  tracedInstances: number;
+  /** Their triangles, counting every instance. */
+  tracedTriangles: number;
 }
 
 export interface RaycastOptions {
@@ -88,6 +107,7 @@ export class Engine {
   #collisionHandlers = new Set<CollisionHandler>();
   #animators = new Map<number, Animator>();
   #gravity: Vec3 = [0, -9.81, 0];
+  #rayTracing: Required<RayTracingOptions> | null = null;
   #frameRequest = 0;
   #contextLost = false;
   #destroyed = false;
@@ -461,6 +481,22 @@ export class Engine {
     return this.raycast(ray.origin, ray.direction, options);
   }
 
+  // ----- ray tracing -------------------------------------------------------
+
+  /**
+   * Turns ray traced effects on, or off with `null` (the default). May be
+   * changed at any time. The sun's `shadows` setting still applies.
+   */
+  setRayTracing(options: RayTracingOptions | null): void {
+    const settings = options && { shadows: options.shadows ?? true };
+    this.#core.set_ray_traced_shadows(settings?.shadows ?? false);
+    this.#rayTracing = settings;
+  }
+
+  get rayTracing(): Readonly<Required<RayTracingOptions>> | null {
+    return this.#rayTracing;
+  }
+
   // ----- frame loop --------------------------------------------------------
 
   /**
@@ -562,9 +598,15 @@ export class Engine {
   }
 
   /** Counts for the last rendered frame. */
-  get stats(): { drawCalls: number; triangles: number; entities: number } {
-    const [drawCalls, triangles, entities] = this.#core.stats();
-    return { drawCalls: drawCalls!, triangles: triangles!, entities: entities! };
+  get stats(): RenderStats {
+    const [drawCalls, triangles, entities, tracedInstances, tracedTriangles] = this.#core.stats();
+    return {
+      drawCalls: drawCalls!,
+      triangles: triangles!,
+      entities: entities!,
+      tracedInstances: tracedInstances!,
+      tracedTriangles: tracedTriangles!,
+    };
   }
 
   get destroyed(): boolean {

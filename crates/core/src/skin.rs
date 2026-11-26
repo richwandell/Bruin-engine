@@ -114,7 +114,7 @@ mod tests {
         scene.set_position(joint, Vec3::new(2.0, 0.0, 0.0)).unwrap();
         scene.update_world_transforms(1.0);
 
-        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None);
+        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None, None);
         assert_eq!(list.opaque.len(), 1);
         assert_eq!(list.joints.len(), 16);
         assert_eq!(list.instances[16], 0.0, "first joint");
@@ -131,7 +131,7 @@ mod tests {
             .set_position(joint, Vec3::new(500.0, 0.0, 0.0))
             .unwrap();
         scene.update_world_transforms(1.0);
-        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None);
+        let list = RenderList::build(&scene, scene.camera.view_projection(1.0), None, None);
         assert!(
             list.opaque.is_empty(),
             "culled once the pose leaves the view"
