@@ -2,6 +2,7 @@
 //! cache of GPU objects that can be rebuilt after a lost context.
 
 use crate::gl::{self, uniforms};
+use crate::post::{Post, Settings};
 use crate::tracer::Tracer;
 use engine_core::arena::Arena;
 use engine_core::camera::Projection;
@@ -107,11 +108,18 @@ uniforms!(pub(crate) Uniforms {
     layer2,
     layer3,
     layer_scale,
+    has_surfaces,
+    surface0,
+    surface1,
+    surface2,
+    surface3,
+    wet,
     waves,
     wave_phase,
     shallow,
     deep,
     foam,
+    bloom_threshold,
 });
 
 struct Program {
@@ -140,6 +148,8 @@ fn unit(slot: TextureSlot) -> u32 {
 
 /// Terrain layers reuse units that terrain has no other use for.
 const LAYER_UNITS: [u32; 4] = [0, 2, 3, 4];
+/// And their normal and roughness maps take units that are otherwise free.
+const SURFACE_UNITS: [u32; 4] = [5, 11, 12, 13];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Wrap {
@@ -498,6 +508,7 @@ struct Frame<'a> {
     view_projection: Mat4,
     shadow_matrix: Option<Mat4>,
     tracer: Option<&'a Tracer>,
+    bloom_threshold: f32,
 }
 
 impl Frame<'_> {
@@ -555,6 +566,7 @@ impl Frame<'_> {
             gl.uniform1f(u.shadow_normal_bias.as_ref(), texel * 1.5);
         }
 
+        gl.uniform1f(u.bloom_threshold.as_ref(), self.bloom_threshold);
         gl.uniform1i(u.ray_shadows.as_ref(), self.tracer.is_some() as i32);
         if let Some(tracer) = self.tracer {
             tracer.set_uniforms(gl, u);
@@ -586,6 +598,9 @@ pub struct Renderer {
     textures: Arena<Texture>,
     /// Present while ray traced shadows are on.
     tracer: Option<Tracer>,
+    /// Present while post-processing is on.
+    post: Option<Post>,
+    antialias: bool,
     pub stats: Stats,
 }
 
@@ -600,6 +615,8 @@ impl Renderer {
             meshes: HashMap::new(),
             textures: Arena::new(),
             tracer: None,
+            post: None,
+            antialias,
             stats: Stats::default(),
         })
     }
@@ -610,6 +627,23 @@ impl Renderer {
         } else if let Some(mut tracer) = self.tracer.take() {
             tracer.release(&self.gl);
         }
+    }
+
+    /// Turns post-processing on with these settings, or off with `None`. Fails
+    /// if the device cannot render to the textures it needs.
+    pub fn set_post_processing(&mut self, settings: Option<Settings>) -> Result<(), String> {
+        match (settings, &mut self.post) {
+            (Some(settings), Some(post)) => post.settings = settings,
+            (Some(settings), None) => {
+                self.post = Some(Post::new(&self.gl, settings, self.antialias)?);
+            }
+            (None, _) => {
+                if let Some(mut post) = self.post.take() {
+                    post.release(&self.gl);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn resize(&self, width: u32, height: u32) {
@@ -669,6 +703,10 @@ impl Renderer {
             tracer.lost();
         }
         self.resources = Resources::new(&self.gl)?;
+        if let Some(post) = self.post.take() {
+            // Its objects went with the context.
+            self.post = Some(Post::new(&self.gl, post.settings, self.antialias)?);
+        }
         for (_, texture) in self.textures.iter_mut() {
             texture.gpu = Some(upload_texture(&self.gl, &texture.source, texture.sampling)?);
         }
@@ -746,18 +784,27 @@ impl Renderer {
 
         // Lent to the frame while the passes, which need the renderer, run.
         let tracer = self.tracer.take();
+        // Likewise, and dropped if its targets cannot be made, so that the
+        // scene is still drawn.
+        let mut post = self.post.take();
+        let offscreen = post.as_mut().is_some_and(|p| p.prepare(&self.gl));
         let frame = Frame {
             scene,
             list: &list,
             view_projection,
             shadow_matrix,
             tracer: tracer.as_ref().filter(|_| shadow_matrix.is_some()),
+            bloom_threshold: post.as_ref().map_or(0.0, |p| p.settings.bloom_threshold),
         };
         if let Some(matrix) = shadow_matrix {
             self.shadow_pass(frame, matrix);
         }
-        self.main_pass(frame);
+        self.main_pass(frame, post.as_ref().filter(|_| offscreen));
+        if let Some(post) = post.as_ref().filter(|_| offscreen) {
+            post.finish(&self.gl);
+        }
         self.tracer = tracer;
+        self.post = post;
         self.gl.bind_vertex_array(None);
     }
 
@@ -833,13 +880,19 @@ impl Renderer {
         self.stats.draw_calls += draw_calls;
     }
 
-    fn main_pass(&mut self, frame: Frame) {
+    /// Draws the scene to the canvas, or to `post`'s targets.
+    fn main_pass(&mut self, frame: Frame, post: Option<&Post>) {
         let gl = &self.gl;
 
         gl.viewport(0, 0, gl.drawing_buffer_width(), gl.drawing_buffer_height());
         let bg = frame.scene.environment.background;
-        gl.clear_color(bg.x, bg.y, bg.z, 1.0);
-        gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
+        match post {
+            Some(post) => post.begin(gl, bg),
+            None => {
+                gl.clear_color(bg.x, bg.y, bg.z, 1.0);
+                gl.clear(Gl::COLOR_BUFFER_BIT | Gl::DEPTH_BUFFER_BIT);
+            }
+        }
 
         gl.active_texture(Gl::TEXTURE0 + SHADOW_UNIT);
         gl.bind_texture(Gl::TEXTURE_2D, Some(&self.resources.shadow_texture));
@@ -933,6 +986,19 @@ impl Renderer {
                     gl.uniform1i(location.as_ref(), unit as i32);
                     self.bind(unit, texture);
                 }
+                for ((location, unit), texture) in
+                    [&u.surface0, &u.surface1, &u.surface2, &u.surface3]
+                        .into_iter()
+                        .zip(SURFACE_UNITS)
+                        .zip(m.surface_maps)
+                {
+                    gl.uniform1i(location.as_ref(), unit as i32);
+                    self.bind(unit, texture);
+                }
+                let mapped = m.surface_maps.iter().all(Option::is_some);
+                gl.uniform1i(u.has_surfaces.as_ref(), mapped as i32);
+                gl.uniform1f(u.normal_scale.as_ref(), m.normal_scale);
+                gl.uniform2f(u.wet.as_ref(), m.wet.x, m.wet.y);
             }
             Surface::Water => {
                 let waves = water::waves(

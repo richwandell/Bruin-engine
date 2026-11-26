@@ -99,6 +99,8 @@ void main() {
   }
 
   vec3 color;
+  // Whatever emits light blooms, and so do the brightest reflections.
+  vec3 glow = emissive;
   if (u_unlit) {
     color = to_srgb(clamp(base.rgb + emissive, 0.0, 1.0));
   } else {
@@ -110,7 +112,8 @@ void main() {
     // Foliage skips the specular sheen, which sparkles on thin blades.
     if (u_sway > 0.0) f0 = vec3(0.005);
     color = illuminate(n, geometric, diffuse, f0, roughness, occlusion);
+    glow += bright_part(color);
     color = to_srgb(tone_map(color + emissive));
   }
-  out_color = vec4(apply_fog(color), base.a);
+  write_surface(color, base.a, glow);
 }

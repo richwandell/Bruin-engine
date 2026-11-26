@@ -25,6 +25,7 @@ features = [
   "WebGlBuffer",
   "WebGlFramebuffer",
   "WebGlProgram",
+  "WebGlRenderbuffer",
   "WebGlShader",
   "WebGlTexture",
   "WebGlUniformLocation",

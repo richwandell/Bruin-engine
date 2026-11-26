@@ -9,31 +9,37 @@ which writes the JS bindings to `sdk/wasm`.
 | `renderer.rs` | WebGL2 resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |
+| `post.rs` | Offscreen targets, bloom chain and the final pass |
 | `shaders/` | GLSL ES 3.0, joined at compile time by `include_str!` |
 
 | Shader | Role |
 | --- | --- |
 | `common.vert.glsl` | Attributes, skinning, wind (mesh and shadow passes) |
 | `mesh.vert`, `mesh.frag` | Standard material, normal maps, cut-outs, dithered fades |
-| `terrain.frag` | Four layer ground |
+| `terrain.frag` | Four layer ground, surface maps (units 5, 11 to 13), wet band |
 | `water.vert`, `water.frag` | Waves, reflections, foam |
 | `sky.vert`, `sky.glsl`, `sky.frag` | Sky and clouds, also reflected by water |
 | `lighting.glsl` | PBR shading, shadows, fog, tone mapping |
 | `noise.glsl` | Shared value noise |
 | `tracing.glsl` | Shadow rays through the scene's hierarchies |
+| `post.vert`, `bloom_down.frag`, `bloom_up.frag`, `composite.frag` | Post-processing |
 | `shadow.vert`, `shadow.frag` | Sun depth pass |
 
 ## Frame
 
 Cull and batch (`RenderList` in core), upload joint matrices and instances,
 shadow pass (2048 map), opaque batches, sky, then transparent objects back to
-front (water first).
+front (water first). With post-processing on, those go to multisampled offscreen
+targets instead of the canvas, followed by resolve, bloom and composite.
 
 ## Rules
 
 - Shaders have no `#version` line or includes of their own. Which files make up
   each program is listed in `Resources::new` in `renderer.rs`; order matters.
 - A new uniform must be added to the `uniforms!` list.
+- Every scene fragment shader writes both outputs: `out_color` (finished sRGB,
+  tone mapped in the shader) and `out_glow` (linear light that blooms). Use
+  `write_surface`. A program missing one fails to draw with post-processing on.
 - GPU objects are only a cache of CPU data: anything new must be rebuilt in
   `Renderer::restore` after a lost context.
 - Some constants are duplicated between Rust and GLSL: vertex attribute
@@ -41,8 +47,9 @@ front (water first).
   ray tracing textures.
 - Rays give up after a fixed number of visits (`tracing.glsl`), which would show
   as missing shadows. Check that when changing how hierarchies are built.
-- Measure ray tracing on a real GPU (`--use-angle=metal` on a Mac), not the
-  software renderer.
+- Measure performance on a real GPU (`--use-angle=metal` on a Mac), not the
+  software renderer. Render a long batch of frames and wait once at the end
+  (`readPixels`): waiting after every frame gives noisy, inflated times.
 - Public calls take sRGB colors; lighting is linear.
 - Return `JsError` for bad calls from JavaScript; do not panic.
 - `wasm-bindgen` is pinned in `Cargo.toml` and must match the CLI in `.tools`.

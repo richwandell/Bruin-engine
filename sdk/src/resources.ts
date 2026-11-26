@@ -116,6 +116,18 @@ export interface TerrainOptions {
   layers: [Texture, Texture, Texture, Texture];
   /** Texture repeats per world unit. Default 0.25. */
   scale?: number;
+  /**
+   * Relief and gloss for each layer, in the same order: a tangent space normal
+   * with +Y up in red, green and blue, and roughness in alpha. They need
+   * `"linear"` textures. The material's `normalScale` sets the strength of the
+   * relief. Without them the ground is smooth and matte.
+   */
+  surfaces?: [Texture, Texture, Texture, Texture];
+  /**
+   * Darkens and glosses the ground around a water level, as on a shore: fully
+   * at `level`, fading out `reach` above it. Default `reach` 0.6.
+   */
+  wet?: { level: number; reach?: number };
 }
 
 /**
@@ -244,6 +256,10 @@ export class Material extends Resource {
       }
     }
 
+    if (o.terrain?.surfaces?.some((t) => t.colorSpace === "srgb")) {
+      throw new Error('terrain.surfaces need textures created with colorSpace: "linear"');
+    }
+
     this.core.set_material_color(this.id, ...color, o.opacity!);
     this.core.set_material_emissive(this.id, ...emissive, o.emissiveIntensity!);
     this.core.set_material_surface(this.id, o.metallic!, o.roughness!);
@@ -267,9 +283,17 @@ export class Material extends Resource {
     );
     this.core.set_material_foliage(this.id, o.sway!, o.fadeDistance!);
     if (o.terrain) {
-      const { layers, scale = 0.25 } = o.terrain;
-      const ids = Uint32Array.from(layers, (t) => (t.destroyed ? 0 : t.id));
-      this.core.set_material_terrain(this.id, ids, scale);
+      const { layers, surfaces = [], scale = 0.25, wet } = o.terrain;
+      const ids = (textures: Texture[]) =>
+        Uint32Array.from(textures, (t) => (t.destroyed ? 0 : t.id));
+      this.core.set_material_terrain(
+        this.id,
+        ids(layers),
+        ids(surfaces),
+        scale,
+        wet?.level ?? 0,
+        wet ? (wet.reach ?? 0.6) : 0,
+      );
     }
     if (o.water) {
       const { shallow = "#3fb9b4", deep = "#0c4a75", waveHeight = 0.35, foam = 0.8 } = o.water;

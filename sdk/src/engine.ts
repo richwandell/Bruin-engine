@@ -39,6 +39,38 @@ export interface RayTracingOptions {
   shadows?: boolean;
 }
 
+export interface BloomOptions {
+  /** How strong the glow is. Default 0.6. */
+  strength?: number;
+  /**
+   * How bright reflected light must be before it glows, where about 1 is a
+   * white surface in full sun. Emissive materials always glow. Default 1.2.
+   */
+  threshold?: number;
+}
+
+export interface PostProcessingOptions {
+  /**
+   * Light spilling from emissive materials, bright reflections, the sun and its
+   * glitter on water. `false` for none. Default on.
+   */
+  bloom?: BloomOptions | false;
+  /** 0 is gray and 1 unchanged. Default 1. */
+  saturation?: number;
+  /** 1 is unchanged. Default 1. */
+  contrast?: number;
+  /** Darkening toward the corners, `0..1`. Default 0. */
+  vignette?: number;
+}
+
+/** Post-processing options with every default filled in. */
+export interface PostProcessing {
+  bloom: Required<BloomOptions> | false;
+  saturation: number;
+  contrast: number;
+  vignette: number;
+}
+
 export interface Frame {
   /** Seconds since the previous frame, capped at 0.1. */
   dt: number;
@@ -108,6 +140,7 @@ export class Engine {
   #animators = new Map<number, Animator>();
   #gravity: Vec3 = [0, -9.81, 0];
   #rayTracing: Required<RayTracingOptions> | null = null;
+  #postProcessing: PostProcessing | null = null;
   #frameRequest = 0;
   #contextLost = false;
   #destroyed = false;
@@ -479,6 +512,39 @@ export class Engine {
   pick(x: number, y: number, options?: RaycastOptions): RaycastHit | null {
     const ray = this.camera.screenRay(x, y);
     return this.raycast(ray.origin, ray.direction, options);
+  }
+
+  // ----- post-processing ---------------------------------------------------
+
+  /**
+   * Turns screen effects on, or off with `null` (the default). May be called at
+   * any time. Throws if the device cannot render to high range textures, leaving
+   * the engine as it was.
+   */
+  setPostProcessing(options: PostProcessingOptions | null): void {
+    const settings: PostProcessing | null = options && {
+      bloom: options.bloom !== false && {
+        strength: options.bloom?.strength ?? 0.6,
+        threshold: options.bloom?.threshold ?? 1.2,
+      },
+      saturation: options.saturation ?? 1,
+      contrast: options.contrast ?? 1,
+      vignette: options.vignette ?? 0,
+    };
+    const bloom = settings?.bloom || { strength: 0, threshold: 0 };
+    this.#core.set_post_processing(
+      settings !== null,
+      bloom.strength,
+      bloom.threshold,
+      settings?.saturation ?? 1,
+      settings?.contrast ?? 1,
+      settings?.vignette ?? 0,
+    );
+    this.#postProcessing = settings;
+  }
+
+  get postProcessing(): Readonly<PostProcessing> | null {
+    return this.#postProcessing;
   }
 
   // ----- ray tracing -------------------------------------------------------

@@ -7,7 +7,10 @@ export type { AnimationHandler, PlayOptions } from "./animation.js";
 export { AimIK, IKConstraint, LimbIK } from "./ik.js";
 export type { AimIKOptions, IKOptions, IKTarget, LimbIKOptions } from "./ik.js";
 export type {
+  BloomOptions,
   EngineOptions,
+  PostProcessing,
+  PostProcessingOptions,
   Frame,
   MeshData,
   PixelData,

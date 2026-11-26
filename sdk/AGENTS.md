@@ -40,6 +40,8 @@ engine.run(({ dt, time, index }) => {});  engine.stop();  engine.destroy();
 engine.step(dt);  engine.render();        // custom loops
 engine.time; engine.stats;                // { drawCalls, triangles, entities, tracedInstances, tracedTriangles }
 engine.setRayTracing({ shadows });  engine.setRayTracing(null);  engine.rayTracing;
+engine.setPostProcessing({ bloom: { strength, threshold }, saturation, contrast, vignette });
+engine.setPostProcessing(null);  engine.postProcessing;
 
 // resources
 engine.createBox({ width, height, depth });  engine.createPlane({ width, depth });
@@ -184,7 +186,19 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
 - `sway` makes foliage: vertex **alpha** is the wind weight (0 at the root).
   Without vertex colors the whole mesh sways.
 - `terrain` needs vertex colors with `colorSpace: "linear"`: red grass, green
-  rock, blue sand, alpha dirt.
+  rock, blue sand, alpha dirt. `terrain.surfaces` takes one `"linear"` map per
+  layer (normal in RGB with +Y up, roughness in alpha) and is ignored unless
+  all four are present; `normalScale` sets its strength. Without it the ground
+  is smooth and matte. `terrain.wet: { level, reach }` darkens and glosses
+  ground near water.
+- `material.set({ terrain })` replaces the whole terrain object: pass `layers`
+  and anything else you want to keep.
+- For relief on other materials, use `normalTexture`, and one linear texture as
+  both `occlusionTexture` (red) and `metallicRoughnessTexture` (roughness in
+  green, metallic in blue) with `roughness: 1`. Games on this engine have no
+  environment reflections, so keep metals few.
+- Judge relief from screenshots. Thin dark lines in a height field turn into
+  hard outlines, and gentle slopes vanish.
 - `water` needs linear vertex colors with depth / 8 in red. Match floating
   objects with `engine.waterHeight(material, x, z)` plus the calm level, scaled
   by `clamp(depth / 1.5, 0.08, 1)` in shallows.
@@ -194,13 +208,24 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   Each transparent object costs its own draw call and casts no shadow.
 - A smaller `shadowExtent` gives sharper shadows over a smaller area.
 
+**Bloom and grading** (off by default)
+
+- Only emitted light and very bright reflections glow. A bright `unlit` color
+  does not: give the material `emissive`, with `color: "#000000"` if the look
+  should stay the same.
+- High `emissiveIntensity` washes out an object's shading. Raise bloom
+  `strength` before pushing it far.
+- Night scenes gain much more than bright ones.
+- `setPostProcessing` throws on a device without float render targets, so
+  catch it and carry on.
+
 **Ray tracing** (experimental, off by default)
 
 - `setRayTracing({})` traces sharp sun shadows over any distance for rigid,
   solid casters. Skinned, swaying, cut-out and fading ones stay in the shadow
   map, and transparent ones and water cast nothing.
-- It can cost up to about four times the frame time (measured on an Apple M3 at
-  720p and 1080p). Make it a player choice, and measure.
+- It costs two to five times the GPU time of a frame (measured on an Apple M3 at
+  1080p). Make it a player choice, and measure.
 - A mesh's hierarchy is built when rays first need it, and destroying a traced
   mesh uploads them all again. Create meshes at load, not during play.
 - Rays hold up to about a million triangles across distinct meshes. Beyond that,

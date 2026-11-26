@@ -56,5 +56,7 @@ void main() {
   float alpha = mix(0.35, 0.93, smoothstep(0.0, 2.6, v_depth));
   alpha = max(max(alpha, fresnel), foam);
   alpha *= smoothstep(0.0, 0.06, v_depth + foam * 0.05);
-  out_color = vec4(apply_fog(color), alpha);
+  // The sun's glitter is far brighter than the screen can show.
+  vec3 sparkle = u_sun_color * glint * visibility * 5.0 * (1.0 - foam);
+  write_surface(color, alpha, sparkle);
 }

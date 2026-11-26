@@ -26,7 +26,10 @@ uniform bool u_fog;
 uniform vec3 u_fog_color; // sRGB
 uniform vec2 u_fog_range;
 
-out vec4 out_color;
+layout(location = 0) out vec4 out_color;
+// Linear light that should bloom. Kept only while post-processing.
+layout(location = 1) out vec4 out_glow;
+uniform float u_bloom_threshold;
 
 vec3 to_srgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -123,9 +126,23 @@ vec3 illuminate(vec3 n, vec3 geometric, vec3 diffuse, vec3 f0, float roughness,
   return color;
 }
 
-// Fog is blended in sRGB so that it can match the background exactly.
-vec3 apply_fog(vec3 color) {
-  if (!u_fog) return color;
+// The part of some light that is bright enough to bloom, easing in from the
+// threshold.
+vec3 bright_part(vec3 light) {
+  float peak = max(light.r, max(light.g, light.b));
+  return light * max(peak - u_bloom_threshold, 0.0) / max(peak, 1e-4);
+}
+
+float fog_amount() {
+  if (!u_fog) return 0.0;
   float depth = dot(v_world - u_camera_position, u_camera_forward);
-  return mix(color, u_fog_color, smoothstep(u_fog_range.x, u_fog_range.y, depth));
+  return smoothstep(u_fog_range.x, u_fog_range.y, depth);
+}
+
+// Writes a finished color and what blooms from it, both veiled by the fog. The
+// color is blended in sRGB so that fog can match the background exactly.
+void write_surface(vec3 color, float alpha, vec3 glow) {
+  float fog = fog_amount();
+  out_color = vec4(mix(color, u_fog_color, fog), alpha);
+  out_glow = vec4(glow * (1.0 - fog), alpha);
 }

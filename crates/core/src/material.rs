@@ -58,6 +58,12 @@ pub struct Material {
     pub layers: [Option<u32>; 4],
     /// Terrain texture repeats per world unit.
     pub layer_scale: f32,
+    /// Linear maps for each terrain layer: a tangent space normal in red,
+    /// green and blue, and roughness in alpha. Used when all four are present.
+    pub surface_maps: [Option<u32>; 4],
+    /// A water level around which terrain looks wet, as `(level, reach)`. A
+    /// reach of 0 is dry everywhere.
+    pub wet: Vec2,
     pub water: Water,
     /// Linear RGB plus alpha.
     pub color: Vec4,
@@ -88,6 +94,8 @@ impl Default for Material {
             fade_distance: 0.0,
             layers: [None; 4],
             layer_scale: 0.25,
+            surface_maps: [None; 4],
+            wet: Vec2::ZERO,
             water: Water {
                 shallow: Vec3::new(0.05, 0.42, 0.42),
                 deep: Vec3::new(0.004, 0.07, 0.17),
@@ -117,10 +125,30 @@ impl Material {
 
     /// Removes a destroyed texture from every slot using it.
     pub fn forget_texture(&mut self, texture: u32) {
-        for slot in self.textures.iter_mut().chain(&mut self.layers) {
+        let terrain = self.layers.iter_mut().chain(&mut self.surface_maps);
+        for slot in self.textures.iter_mut().chain(terrain) {
             if *slot == Some(texture) {
                 *slot = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_destroyed_texture_leaves_every_slot() {
+        let mut material = Material {
+            layers: [Some(1), Some(2), Some(3), Some(4)],
+            surface_maps: [Some(5), Some(2), Some(7), Some(8)],
+            ..Material::default()
+        };
+        material.textures[TextureSlot::Normal as usize] = Some(2);
+        material.forget_texture(2);
+        assert_eq!(material.layers, [Some(1), None, Some(3), Some(4)]);
+        assert_eq!(material.surface_maps, [Some(5), None, Some(7), Some(8)]);
+        assert_eq!(material.texture(TextureSlot::Normal), None);
     }
 }

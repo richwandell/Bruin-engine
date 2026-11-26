@@ -640,6 +640,262 @@ try {
     assert.equal(result.error, 0);
   });
 
+  await check("terrain surface maps bend light the right way on every side", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      engine.stop();
+      engine.environment
+        .setFog(null)
+        .setAmbient({ intensity: 0.1 })
+        .setSun({ intensity: 1, shadows: false });
+      engine.camera.setOrthographic({ height: 4 });
+      const pixel = (r, g, b, a, colorSpace) =>
+        engine.createTexture({ width: 1, height: 1, data: new Uint8Array([r, g, b, a]) }, { colorSpace });
+      const gray = pixel(128, 128, 128, 255, "srgb");
+      /** A map leaning toward the texture's right (x) or top (y). */
+      const leaning = (x, y, roughness = 255) => {
+        const length = Math.hypot(x, y, 1);
+        const encode = (v) => Math.round((v / length) * 127.5 + 127.5);
+        return pixel(encode(x), encode(y), encode(1), roughness, "linear");
+      };
+      const material = engine.createMaterial({
+        terrain: { layers: [gray, gray, gray, gray] },
+      });
+      /** A square facing `normal`, wholly of one layer. */
+      const square = (normal, u, v, layer) => {
+        const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        const colors = [0, 0, 0, 0];
+        colors[layer] = 1;
+        const mesh = engine.createMesh({
+          positions: corners.flatMap(([s, t]) => u.map((c, i) => 800 + c * s * 2 + v[i] * t * 2)),
+          normals: corners.flatMap(() => normal),
+          colors: corners.flatMap(() => colors),
+          colorSpace: "linear",
+          indices: [0, 1, 2, 0, 2, 3],
+        });
+        return engine.spawn({ mesh, material });
+      };
+      /** Brightness in the middle, lit from the direction `toSun`. */
+      const light = (normal, toSun) => {
+        engine.environment.setSun({ direction: toSun.map((c) => -c) });
+        engine.camera.position = [800, 800, 800].map((c, i) => c + normal[i] * 5);
+        engine.camera.lookAt([800, 800, 800]);
+        engine.render();
+        const copy = document.createElement("canvas");
+        copy.width = copy.height = 1;
+        const context = copy.getContext("2d");
+        const { width, height } = engine.canvas;
+        context.drawImage(engine.canvas, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[1];
+      };
+
+      // [face, u, v with u x v = face, layer, lean, the way it should tip]
+      const cases = [
+        ["top, right", [0, 1, 0], [1, 0, 0], [0, 0, -1], 0, [0.8, 0], [1, 0, 0]],
+        ["top, up", [0, 1, 0], [1, 0, 0], [0, 0, -1], 2, [0, 0.8], [0, 0, -1]],
+        ["top rock", [0, 1, 0], [1, 0, 0], [0, 0, -1], 1, [0.8, 0], [1, 0, 0]],
+        ["x side, right", [1, 0, 0], [0, 0, -1], [0, 1, 0], 1, [0.8, 0], [0, 0, 1]],
+        ["x side, up", [1, 0, 0], [0, 0, -1], [0, 1, 0], 1, [0, 0.8], [0, -1, 0]],
+        ["z side, right", [0, 0, 1], [1, 0, 0], [0, 1, 0], 1, [0.8, 0], [1, 0, 0]],
+        ["z side, up", [0, 0, 1], [1, 0, 0], [0, 1, 0], 1, [0, 0.8], [0, -1, 0]],
+      ];
+      const out = {};
+      for (const [name, normal, u, v, layer, [x, y], tip] of cases) {
+        const entity = square(normal, u, v, layer);
+        const map = leaning(x, y);
+        material.set({ terrain: { layers: [gray, gray, gray, gray], surfaces: [map, map, map, map] } });
+        const from = (sign) => light(normal, normal.map((c, i) => c + tip[i] * sign));
+        out[name] = { toward: from(1), away: from(-1) };
+        entity.mesh.destroy();
+        entity.destroy();
+      }
+
+      const floor = square([0, 1, 0], [1, 0, 0], [0, 0, -1], 2);
+      const level = leaning(0, 0);
+      const maps = [level, level, level, level];
+      const layers = [gray, gray, gray, gray];
+      const overhead = () => light([0, 1, 0], [0.6, 1, 0]);
+      material.set({ terrain: { layers } });
+      out.plain = overhead();
+      material.set({ terrain: { layers, wet: { level: 800, reach: 1 } } });
+      out.wet = overhead();
+      material.set({ terrain: { layers, wet: { level: 790, reach: 1 } } });
+      out.dry = overhead();
+      // Losing a map falls back to smooth ground rather than lighting nonsense.
+      material.set({ terrain: { layers, surfaces: maps } });
+      level.destroy();
+      out.mapLost = overhead();
+      try {
+        material.set({ terrain: { layers, surfaces: layers } });
+      } catch (error) {
+        out.refused = error.message;
+      }
+      out.error = engine.canvas.getContext("webgl2").getError();
+      floor.destroy();
+      material.destroy();
+      engine.camera.setPerspective({});
+      engine.environment
+        .setFog({ near: 30, far: 65 })
+        .setAmbient({ intensity: 0.55 })
+        .setSun({ direction: [-0.5, -1, -0.35], shadows: true });
+      return out;
+    });
+    const { plain, wet, dry, mapLost, refused, error, ...sides } = result;
+    for (const [name, { toward, away }] of Object.entries(sides)) {
+      assert.ok(toward > away + 25, `${name}: ${toward} toward, ${away} away`);
+    }
+    assert.ok(wet < plain - 15, `wet ${wet}, plain ${plain}`);
+    assert.ok(Math.abs(dry - plain) <= 1, `dry ${dry}, plain ${plain}`);
+    assert.ok(Math.abs(mapLost - plain) <= 1, `map lost ${mapLost}, plain ${plain}`);
+    assert.match(refused, /linear/);
+    assert.equal(error, 0);
+  });
+
+  await check("post-processing leaves the picture alone until asked to change it", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      engine.stop();
+      engine.camera.setPerspective({});
+      engine.camera.position = [0, 12, 18];
+      engine.camera.lookAt([0, 0, 0]);
+      const gl = engine.canvas.getContext("webgl2");
+      const pixels = () => {
+        engine.render();
+        const copy = document.createElement("canvas");
+        copy.width = 320;
+        copy.height = 180;
+        const context = copy.getContext("2d");
+        context.drawImage(engine.canvas, 0, 0, 320, 180);
+        return context.getImageData(0, 0, 320, 180).data;
+      };
+      /** The share of pixels that differ noticeably. */
+      const changed = (a, b) => {
+        let n = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 3)) n++;
+        }
+        return n / (a.length / 4);
+      };
+      const plain = pixels();
+      engine.setPostProcessing({ bloom: false });
+      const neutral = changed(plain, pixels());
+      engine.setPostProcessing({ bloom: { strength: 0 } });
+      const zero = changed(plain, pixels());
+      engine.setPostProcessing(null);
+      const off = changed(plain, pixels());
+      return { neutral, zero, off, error: gl.getError() };
+    });
+    assert.ok(result.neutral < 0.01 && result.zero < 0.01 && result.off === 0, JSON.stringify(result));
+    assert.equal(result.error, 0);
+  });
+
+  await check("bloom spreads from light sources only, and grading applies", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      engine.environment.setFog(null).setBackground("#101010");
+      engine.camera.setOrthographic({ height: 20 }).setEuler(-Math.PI / 2, 0, 0);
+      engine.camera.position = [900, 30, 0];
+      const mesh = engine.createBox({ width: 2, height: 1, depth: 2 });
+      const lamp = engine.createMaterial({ color: "#000000", emissive: "#ff8020", emissiveIntensity: 4 });
+      const paper = engine.createMaterial({ color: "#ffffff", unlit: true });
+      const box = engine.spawn({ mesh, material: lamp, position: [900, 0, 0] });
+      const gl = engine.canvas.getContext("webgl2");
+      /** The color at an offset from the middle, in world units. */
+      const at = (x, z = 0) => {
+        engine.render();
+        const { width, height } = engine.canvas;
+        const copy = document.createElement("canvas");
+        copy.width = width;
+        copy.height = height;
+        const context = copy.getContext("2d");
+        context.drawImage(engine.canvas, 0, 0);
+        const scale = height / 20;
+        return [...context.getImageData(width / 2 + x * scale, height / 2 + z * scale, 1, 1).data].slice(0, 3);
+      };
+      const read = () => ({ middle: at(0), near: at(1.8), far: at(9, 8) });
+      const out = { off: read() };
+      engine.setPostProcessing({ bloom: { strength: 1 } });
+      out.setting = engine.postProcessing;
+      out.on = read();
+      box.material = paper;
+      out.paper = read();
+      box.material = lamp;
+      engine.setPostProcessing({ saturation: 0 });
+      out.gray = read();
+      engine.setPostProcessing({ bloom: false, vignette: 1 });
+      box.scale = 30;
+      out.vignette = { middle: at(0), corner: at(16, 9) };
+      box.scale = 1;
+
+      // A new size needs new targets.
+      engine.setPostProcessing({ bloom: { strength: 1 } });
+      const { width, height } = engine.canvas;
+      engine.resize(width >> 1, height >> 1);
+      out.resized = read();
+      engine.resize(width, height);
+
+      const lose = gl.getExtension("WEBGL_lose_context");
+      const event = (name) =>
+        new Promise((resolve) => engine.canvas.addEventListener(name, resolve, { once: true }));
+      const lost = event("webglcontextlost");
+      lose.loseContext();
+      await lost;
+      const restored = event("webglcontextrestored");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      lose.restoreContext();
+      await restored;
+      out.restored = read();
+
+      // Together with ray tracing, which uses many of the same texture units.
+      engine.environment.setSun({ shadows: true });
+      engine.setRayTracing({});
+      out.traced = read();
+      engine.setRayTracing(null);
+      try {
+        engine.setPostProcessing({ contrast: Number.NaN });
+      } catch (error) {
+        out.refused = error.message;
+      }
+      out.kept = engine.postProcessing?.bloom?.strength;
+      engine.setPostProcessing(null);
+      out.error = gl.getError();
+
+      // Without antialiasing the targets are not multisampled.
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "position:fixed;width:200px;height:100px";
+      document.body.append(canvas);
+      const other = await engine.constructor.create(canvas, { antialias: false });
+      other.spawn({ mesh: other.createBox() });
+      other.setPostProcessing({});
+      other.render();
+      out.otherError = canvas.getContext("webgl2").getError();
+      other.destroy();
+      canvas.remove();
+
+      box.destroy();
+      engine.camera.setPerspective({});
+      engine.environment.setFog({ near: 30, far: 65 }).setBackground("#27324a");
+      return out;
+    });
+    const say = (key) => `${key}: ${JSON.stringify(result[key])}`;
+    const { off, on, paper } = result;
+    for (const key of ["on", "resized", "restored", "traced"]) {
+      assert.ok(result[key].near[0] > off.near[0] + 25, say(key));
+      // Warm light stays warm as it spreads.
+      assert.ok(result[key].near[0] > result[key].near[2] + 10, say(key));
+    }
+    assert.ok(Math.abs(on.far[0] - off.far[0]) < 10, say("on"));
+    assert.ok(Math.abs(paper.near[0] - off.near[0]) <= 2, say("paper"));
+    const [r, g, b] = result.gray.middle;
+    assert.ok(Math.max(r, g, b) - Math.min(r, g, b) <= 2, say("gray"));
+    assert.ok(result.vignette.corner[0] < result.vignette.middle[0] * 0.6, say("vignette"));
+    assert.deepEqual(result.setting.bloom, { strength: 1, threshold: 1.2 });
+    assert.match(result.refused, /finite/);
+    assert.equal(result.kept, 1);
+    assert.equal(result.error, 0);
+    assert.equal(result.otherError, 0);
+  });
+
   await check("a dropped model file is added to the game", async () => {
     await page.reload();
     await loaded();

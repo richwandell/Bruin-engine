@@ -4,6 +4,7 @@
 //! Colors are sRGB in `0..=1`, angles are radians, quaternions are `x, y, z, w`.
 
 mod gl;
+mod post;
 mod renderer;
 mod tracer;
 
@@ -156,6 +157,37 @@ impl Engine {
     /// Whether rigid geometry casts the sun's shadows by ray tracing.
     pub fn set_ray_traced_shadows(&mut self, enabled: bool) {
         self.renderer.set_ray_traced_shadows(enabled);
+    }
+
+    /// Turns post-processing on, or off with `enabled` false. Fails if the
+    /// device does not support it.
+    pub fn set_post_processing(
+        &mut self,
+        enabled: bool,
+        bloom_strength: f32,
+        bloom_threshold: f32,
+        saturation: f32,
+        contrast: f32,
+        vignette: f32,
+    ) -> Result<(), JsError> {
+        let values = [
+            bloom_strength,
+            bloom_threshold,
+            saturation,
+            contrast,
+            vignette,
+        ];
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(error("post-processing settings must be finite numbers"));
+        }
+        let settings = enabled.then(|| post::Settings {
+            bloom_strength: bloom_strength.max(0.0),
+            bloom_threshold: bloom_threshold.max(0.0),
+            saturation: saturation.max(0.0),
+            contrast: contrast.max(0.0),
+            vignette: vignette.clamp(0.0, 1.0),
+        });
+        self.renderer.set_post_processing(settings).map_err(error)
     }
 
     /// `[draw calls, triangles, entities, traced instances, traced triangles]`
@@ -590,18 +622,24 @@ impl Engine {
     }
 
     /// Turns a material into terrain. `layers` holds four texture ids (0 for
-    /// none) for grass, rock, sand and dirt.
+    /// none) for grass, rock, sand and dirt, and `surfaces` either nothing or
+    /// their normal and roughness maps. Ground within `wet_reach` above
+    /// `wet_level` looks wet.
     pub fn set_material_terrain(
         &mut self,
         id: u32,
         layers: &[u32],
+        surfaces: &[u32],
         scale: f32,
+        wet_level: f32,
+        wet_reach: f32,
     ) -> Result<(), JsError> {
-        if layers.len() != 4 {
+        if layers.len() != 4 || !(surfaces.is_empty() || surfaces.len() == 4) {
             return Err(error("terrain needs four layers"));
         }
         if let Some(&missing) = layers
             .iter()
+            .chain(surfaces)
             .find(|&&t| t != 0 && !self.renderer.has_texture(t))
         {
             return Err(error(format!("texture {missing} does not exist")));
@@ -611,7 +649,11 @@ impl Engine {
         for (slot, &texture) in m.layers.iter_mut().zip(layers) {
             *slot = (texture != 0).then_some(texture);
         }
+        for (i, slot) in m.surface_maps.iter_mut().enumerate() {
+            *slot = surfaces.get(i).copied().filter(|&t| t != 0);
+        }
         m.layer_scale = scale;
+        m.wet = Vec2::new(wet_level, wet_reach.max(0.0));
         Ok(())
     }
 

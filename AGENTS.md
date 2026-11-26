@@ -174,7 +174,8 @@ Plan to do these in the game, with browser APIs, or extend the engine:
 - Audio (use Web Audio), UI and text (use HTML over the canvas), saving
   (`localStorage`).
 - Gamepad (use `navigator.getGamepads()`) and touch controls.
-- Particles (pool entities), post-processing, environment maps.
+- Particles (pool entities), environment maps, and screen effects other than
+  bloom and color grading.
 - Changing a mesh's vertices or a texture's pixels after creation.
 - Physics joints, compound shapes and collision filtering. Bodies and
   characters cannot have a parent.

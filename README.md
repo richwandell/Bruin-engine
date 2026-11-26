@@ -177,7 +177,12 @@ crates rest on terrain.
 engine.environment.setSky({ clouds: 0.5 }).setWind({ direction: [1, 0.4], strength: 0.8 });
 
 // Four tiling textures, chosen per vertex: grass, rock, sand and dirt.
-const land = engine.createMaterial({ terrain: { layers: [grass, rock, sand, dirt] } });
+const layers: [Texture, Texture, Texture, Texture] = [grass, rock, sand, dirt];
+const land = engine.createMaterial({ terrain: { layers } });
+
+// For relief and gloss, give each layer a map: a normal in RGB, roughness in
+// alpha (a "linear" texture). `wet` darkens and glosses a band by the water.
+land.set({ terrain: { layers, surfaces, wet: { level: 0.4, reach: 0.5 } }, normalScale: 1 });
 
 // Waves follow the wind. Vertex red holds the depth of the water divided by 8.
 const sea = engine.createMaterial({ water: { waveHeight: 0.4 } });
@@ -191,6 +196,23 @@ engine.environment.setInteractor(player.position, 1); // grass parts around this
 Pass data in vertex colors with `createMesh({ colorSpace: "linear", … })`.
 Acorn Island, a game kept in its own folder beside the engine, uses all of this.
 
+## Bloom and color
+
+```ts
+engine.setPostProcessing({
+  bloom: { strength: 0.8, threshold: 1.2 },
+  saturation: 1.08,
+  contrast: 1.04,
+  vignette: 0.2,
+}); // null turns it off again
+```
+
+Off by default. Emissive materials, the brightest reflections, the sun and its
+glitter on water spill light over their surroundings. For something to glow,
+give it an `emissive` color. With bloom at zero and neutral grading the picture
+is unchanged. It cost about 3 ms of GPU time a frame on an Apple M3 at
+1920×1080.
+
 ## Ray traced shadows
 
 ```ts
@@ -202,15 +224,12 @@ sun shadows over any distance, found by tracing a ray from every lit pixel in
 the fragment shader. Skinned, swaying, cut-out and fading casters keep using the
 shadow map, so their shadows still stop `shadowExtent` from the view.
 
-It is expensive. Median frame times on an Apple M3 at 1920×1080, over five runs
-of two views each:
+It is expensive. GPU time per frame on an Apple M3 at 1920×1080:
 
 | Game | Off | On |
 | --- | --- | --- |
-| Acorn Island | 6–14 ms | about 16 ms |
-| Street Takeover | 8–13 ms | 23–32 ms |
-
-Single runs varied by up to a factor of two.
+| Acorn Island | 5–7 ms | 12–19 ms |
+| Street Takeover | 5–6 ms | 11–28 ms |
 
 ## API
 
@@ -220,6 +239,7 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | Object | What it does |
 | --- | --- |
 | `Engine` | `create`, `run`, `stop`, `step`, `render`, `destroy`, `stats` |
+| screen effects | `engine.setPostProcessing`, `engine.postProcessing` |
 | ray tracing | `engine.setRayTracing`, `engine.rayTracing` |
 | meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createMesh` (custom vertices) |
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
@@ -294,5 +314,7 @@ npm test               # both
 - Characters block each other but do not push, and their feet are not placed on
   slopes.
 - Water reflects the sky only, not the scenery.
-- No audio, particles, post-processing or environment maps. Without environment
-  maps, metals look flatter than in model viewers.
+- No audio, particles or environment maps. Without environment maps, metals look
+  flatter than in model viewers.
+- Post-processing is bloom and color grading only: no ambient occlusion, depth of
+  field or motion blur. Fog and transparency still blend as they do without it.
