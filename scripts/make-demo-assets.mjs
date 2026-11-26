@@ -3,7 +3,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { GltfBuilder, png } from "./gltf-writer.mjs";
 import { robot } from "./robot.mjs";
-import { acorn, squirrel } from "./squirrel.mjs";
 
 /** Each demo keeps its own models. */
 async function save(demo, file, bytes) {
@@ -168,7 +167,5 @@ function frustum(y0, y1, bottom, top, segments, twist = 0) {
 
 await save("character-animation", "robot.glb", robot());
 
-await save("acorn-island", "squirrel.glb", squirrel());
-await save("acorn-island", "acorn.glb", acorn());
 
 console.log("Wrote each demo's models to its public/models folder");

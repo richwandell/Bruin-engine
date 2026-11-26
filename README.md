@@ -10,7 +10,7 @@ Requires Rust (via rustup), Node and a browser with WebGL2. Tested with Rust
 
 ```sh
 npm run setup   # once: wasm target, wasm-bindgen CLI (into ./.tools), npm packages
-npm run dev     # builds the engine and serves Acorn Island
+npm run dev     # builds the engine and serves Orb Collector
 ```
 
 ## Demos
@@ -19,7 +19,6 @@ Each demo is a self-contained project in its own folder under `examples`.
 
 | Folder | Run it with | What it shows |
 | --- | --- | --- |
-| [acorn-island](examples/acorn-island/src/main.ts) | `npm run dev:island` | An open world platform game: a squirrel, terraced terrain, wind blown grass, waves and swimming |
 | [orb-collector](examples/orb-collector/src/main.ts) | `npm run dev:orbs` | A small game: physics, lights, picking and model loading |
 | [character-animation](examples/character-animation/src/main.ts) | `npm run dev:character` | Animation clips and inverse kinematics; drop in your own character |
 
@@ -190,7 +189,7 @@ engine.environment.setInteractor(player.position, 1); // grass parts around this
 ```
 
 Pass data in vertex colors with `createMesh({ colorSpace: "linear", … })`.
-[Acorn Island](examples/acorn-island/src) uses all of this.
+Acorn Island, a game kept in its own folder beside the engine, uses all of this.
 
 ## API
 
