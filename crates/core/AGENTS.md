@@ -1,0 +1,46 @@
+# crates/core: platform independent engine logic
+
+Package `engine-core`. No browser dependencies, so everything here is unit
+tested natively: `npm run test:rust` from the repository root, or `cargo test`.
+
+| File in `src/` | Contents |
+| --- | --- |
+| `scene.rs` | `Scene`, entities, hierarchy, transforms, `SceneError` |
+| `arena.rs` | Generational handle storage |
+| `geometry.rs` | Meshes, primitive generators, validation, skinned bounds |
+| `material.rs` | Material data and surface kind (standard, terrain, water) |
+| `camera.rs` | Projections, view matrices, screen rays |
+| `environment.rs` | Sun, shadow matrix, ambient, fog, sky, wind, point lights |
+| `model.rs` | glTF 2.0 import |
+| `animation.rs` | Clips, sampling, cross-fading animators |
+| `skin.rs` | Skinning and joint matrices |
+| `ik.rs` | Limb and aim constraints |
+| `physics.rs` | Rapier world: bodies, colliders, events, interpolation |
+| `character.rs` | Kinematic character controller |
+| `raycast.rs` | Triangle accurate rays against visible meshes |
+| `water.rs` | Gerstner waves |
+| `culling.rs` | Frustum tests |
+| `render_list.rs` | Culling, instancing batches, light selection, transparency order |
+| `color.rs` | sRGB and linear conversion |
+
+Tests are in `mod tests` at the bottom of each file, except `model/tests.rs`
+and `physics/tests.rs`.
+
+## Rules
+
+- Model files are untrusted input. In `model.rs` every failure must be an
+  `Err`, never a panic: a panic leaves the wasm engine unusable. Keep the size
+  limits and bounds checks.
+- Reject or ignore non-finite input from callers rather than letting it into the
+  simulation.
+- Physics: entity transforms are the public state. Changes made by the game are
+  pushed into Rapier before a step, and results written back after. The step is
+  fixed at 120 Hz, at most 12 per frame, and rendering interpolates.
+- `water.rs` must stay in step with `../web/src/shaders/water.vert`, or objects
+  stop floating on the drawn surface.
+- IK is undone at the start of each step and solved again at the end, so
+  corrections never accumulate.
+- `MAX_POINT_LIGHTS` and `FLOATS_PER_INSTANCE` in `render_list.rs` are mirrored
+  in the renderer and shaders.
+
+See [../AGENTS.md](../AGENTS.md) for how a feature reaches TypeScript.

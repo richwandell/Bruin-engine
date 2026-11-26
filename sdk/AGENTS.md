@@ -1,0 +1,202 @@
+# sdk: the TypeScript API
+
+The npm package `game-engine`. This is the only layer game code imports.
+
+| File | Contents |
+| --- | --- |
+| `src/index.ts` | Everything public. Add new exports here |
+| `src/engine.ts` | `Engine`: creation, meshes, textures, spawning, queries, frame loop |
+| `src/entity.ts` | `Entity`: transform, hierarchy, lights, bodies, colliders, collisions |
+| `src/resources.ts` | `Mesh`, `Material`, `Texture` and their options |
+| `src/model.ts` | glTF loading and `model.instantiate` |
+| `src/animation.ts` | `Animator` |
+| `src/ik.ts` | Limb and aim IK |
+| `src/controller.ts` | `CharacterController` |
+| `src/camera.ts` | `Camera` |
+| `src/environment.ts` | Background, sky, sun, ambient, fog, wind |
+| `src/input.ts` | Keyboard and mouse |
+| `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3` helpers |
+| `dist/`, `wasm/` | Generated (`npm run build:sdk`, `build:wasm`). Do not edit |
+
+Every option is documented on its TypeScript type: read the source file when
+unsure rather than guessing a name.
+
+## Conventions
+
+- Right handed, +Y up, **-Z forward**. Radians. Quaternions are `[x, y, z, w]`.
+- `setEuler(x, y, z)` applies yaw (Y), then pitch (X), then roll (Z).
+- Colors are `"#rgb"`, `"#rrggbb"`, `0xrrggbb` or sRGB `[r, g, b]` in `0..1`.
+  CSS names such as `"red"` throw.
+- Keys are `KeyboardEvent.code`: `"KeyW"`, `"Space"`, `"ShiftLeft"`.
+- UV `(0, 0)` is the top left of a texture. Triangles are counter-clockwise.
+
+## API summary
+
+```ts
+const engine = await Engine.create(canvas, { antialias, autoResize, maxPixelRatio, wasmUrl });
+
+// frame loop
+engine.run(({ dt, time, index }) => {});  engine.stop();  engine.destroy();
+engine.step(dt);  engine.render();        // custom loops
+engine.time; engine.stats;                // { drawCalls, triangles, entities }
+
+// resources
+engine.createBox({ width, height, depth });  engine.createPlane({ width, depth });
+engine.createSphere({ radius, segments, rings });  engine.createTorus({ radius, tube });
+engine.createCylinder({ radiusTop, radiusBottom, height, segments }); // radius 0 = cone
+engine.createMesh({ positions, normals, uvs, colors, colorSpace, indices });
+engine.createMaterial(options);  material.set(changes);  material.options;
+engine.createTexture({ width, height, data }, { filter, wrap, colorSpace }); // ImageData works
+await engine.createTextureFromImage(canvasOrBlob, options);
+await engine.loadTexture(url, options);
+await engine.loadModel(urlOrFileOrBytes, { baseUrl });
+mesh.destroy();  material.destroy();  texture.destroy();  model.destroy();
+
+// entities
+engine.spawn({ name, parent, mesh, material, position, rotation, euler, scale,
+               visible, castShadow, light, body, collider });
+engine.find(name);  engine.entities;
+entity.position; entity.rotation; entity.scale; entity.worldPosition;
+entity.setEuler(x, y, z); entity.rotate(axis, angle); entity.translate(v); entity.lookAt(p);
+entity.parent; entity.children; entity.find(name); entity.userData;
+entity.mesh; entity.material; entity.visible; entity.castShadow;
+entity.setLight({ color, intensity, range });  entity.setCollider(mesh);
+entity.destroy();  entity.alive;
+
+// physics
+engine.gravity = [0, -9.81, 0];
+entity.addBody({ type, shape, mass, restitution, friction, gravityScale, sensor,
+                 lockRotation, ccd, linearDamping, angularDamping, velocity, angularVelocity });
+entity.velocity; entity.angularVelocity; entity.removeBody();
+entity.applyImpulse(v, worldPoint?);  entity.applyTorqueImpulse(v);
+entity.onCollision(({ entity, other, started }) => {});  engine.onCollision(handler);
+
+// characters
+const body = engine.createCharacter(entity, { radius, height, maxSlope, snapDistance, stepHeight, mass });
+body.velocity; body.grounded; body.ground; body.groundNormal; body.gravityScale; body.destroy();
+
+// queries
+engine.raycast(origin, direction, { maxDistance, ignore });         // visible meshes
+engine.raycastColliders(origin, direction, { maxDistance, ignore }); // solids only
+engine.pick(cssX, cssY, options);   // -> { entity, distance, point, normal } | null
+
+// camera
+engine.camera.position; engine.camera.forward; engine.camera.lookAt(p); engine.camera.setEuler(x, y, z);
+engine.camera.setPerspective({ fov, near, far });  engine.camera.setOrthographic({ height, near, far });
+engine.camera.screenRay(cssX, cssY);
+
+// environment (chainable)
+engine.environment.setBackground(color).setSky({ top, horizon, clouds })
+  .setSun({ direction, color, intensity, shadows, shadowExtent })
+  .setAmbient({ sky, ground, intensity }).setFog({ near, far, color })
+  .setWind({ direction: [x, z], strength }).setInteractor(position, radius);
+
+// input
+input.isDown(code); input.wasPressed(code); input.wasReleased(code); input.axis(neg, pos);
+input.isMouseDown(button); input.wasMousePressed(button); input.wasMouseReleased(button);
+input.mouse; input.mouseDelta; input.wheelDelta;
+input.requestPointerLock(); input.exitPointerLock(); input.pointerLocked; input.endFrame();
+
+// animation and IK
+instance.animator?.play(name, { loop, speed, fade, restart }); // .stop({ fade })
+animator.clips; animator.has(name); animator.current; animator.time; animator.paused;
+animator.duration(name); animator.onFinished((name) => {});
+engine.createLimbIK(handOrFoot, { target, weight, pole });
+engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
+```
+
+## Rules that avoid bugs
+
+**Objects and memory**
+
+- Vector getters return copies. Write `e.position = [1, 2, 3]`;
+  `e.position[0] = 1` does nothing. The same goes for `velocity` and the camera.
+- Using a destroyed entity throws; check `alive` if it may be gone.
+  `destroy()` takes descendants with it.
+- Meshes, materials and textures are never garbage collected. Create them once,
+  share them, and `destroy()` the ones that are finished with. Do not create
+  them per frame or per respawn.
+- Copy before destroying while iterating: `[...engine.entities]`.
+
+**Frame loop**
+
+- `run` does: your `update`, then animation, physics at a fixed 120 Hz and IK,
+  then collision and animation handlers, then rendering. `dt` is capped at 0.1
+  and is 0 on the first frame. A throw in a callback stops the loop.
+- To pause, or to drive time yourself (tests), write the loop:
+  `update(dt); engine.step(paused ? 0 : dt); engine.render(); engine.input.endFrame();`
+  Forgetting `endFrame` leaves "pressed" state stuck.
+- "Pressed" and "released" are true for one frame only.
+
+**Physics**
+
+- Three ways to be solid, sharing one world: rigid bodies (`addBody`),
+  triangle colliders (`setCollider`, for level geometry) and characters
+  (`createCharacter`, for anything that walks).
+- `createPlane` has no thickness: give the ground a static box under it, or use
+  `setCollider` on a terrain mesh.
+- Body shape dimensions are world units; entity `scale` only affects
+  `convexHull` and `mesh` shapes, read when the body is added. `mesh` shapes
+  cannot be dynamic. Box `size` is the full size.
+- Bodies and characters need an entity without a parent. Children are fine, so
+  parent the visuals to the body.
+- Setting `position` or `rotation` on a body teleports it. Drive a dynamic or
+  kinematic body with `velocity`; a teleported kinematic body does not push.
+- Triggers are `sensor: true` bodies with `onCollision`. When `started` is
+  false, `other` may already be destroyed.
+- A character's position is at its feet. Each step applies gravity to
+  `body.velocity`, so keep the current `y` when setting horizontal motion.
+  Characters block each other but do not push. Use `body.ground` to learn what
+  it stands on.
+- Move platforms by setting the position of an entity with a collider, in
+  `update`; characters ride them.
+
+**Queries**
+
+- `raycast` and `pick` test visible triangles and return the entity with the
+  mesh, often a child of the one with the body: walk up `parent` to find it.
+- `raycastColliders` is much cheaper and ignores sensors and characters. Its
+  `ignore` skips that one entity, not its children.
+
+**Models and animation**
+
+- Put files in the game's `public/models/` and load `"models/x.glb"`. Check
+  `model.warnings`. See the README for what glTF features are supported.
+- glTF models face **+Z**, while `lookAt` points **-Z** at the target. To face a
+  direction of travel use `setEuler(0, Math.atan2(dx, dz), 0)`.
+- A `body` passed to `instantiate` is centered on the model's origin, often its
+  feet. Otherwise make an entity with the body and instantiate the model as its
+  child, offset with `model.bounds`.
+- Instances share materials. Setting `opacity` on a loaded model's material
+  also needs `transparent: true`.
+- `animator.play` is safe to call every frame for a looping clip. Play one-shot
+  clips (`loop: false`) once: calling again after it ends restarts it. Unknown
+  names throw.
+- Create aim IK right after `instantiate`, in the rest pose. Limb IK needs the
+  bone to have a parent and grandparent.
+
+**Materials and rendering**
+
+- Normal, metallic-roughness and occlusion textures need
+  `colorSpace: "linear"` or the material throws.
+- `emissiveTexture` shows nothing while `emissive` is black (the default).
+- `sway` makes foliage: vertex **alpha** is the wind weight (0 at the root).
+  Without vertex colors the whole mesh sways.
+- `terrain` needs vertex colors with `colorSpace: "linear"`: red grass, green
+  rock, blue sand, alpha dirt.
+- `water` needs linear vertex colors with depth / 8 in red. Match floating
+  objects with `engine.waterHeight(material, x, z)` plus the calm level, scaled
+  by `clamp(depth / 1.5, 0.08, 1)` in shallows.
+- A material cannot be turned back from terrain or water.
+- Entities sharing a mesh and material draw in one call. Merge static geometry
+  into larger meshes, but split big worlds into chunks so that culling works.
+  Each transparent object costs its own draw call and casts no shadow.
+- A smaller `shadowExtent` gives sharper shadows over a smaller area.
+
+## Changing the SDK
+
+Run `npm run build:sdk` from the repository root (it type checks). A feature
+that needs new engine behavior starts in `crates/core`, gets a binding in
+`crates/web/src/lib.rs`, then a wrapper here: run `build:wasm` before
+`build:sdk` so the generated types exist. Keep the doc comments, since they are
+the API reference, and update this file and the README table.
