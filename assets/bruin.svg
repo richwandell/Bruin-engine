@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Bruin: a black bear wearing a headset and holding a game controller</title>
+  <defs>
+    <radialGradient id="sky" cx="256" cy="196" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="0.34" stop-color="#ff9a4d"/>
+      <stop offset="0.62" stop-color="#b8437a"/>
+      <stop offset="1" stop-color="#241a4d"/>
+    </radialGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6ff7e6"/>
+      <stop offset="1" stop-color="#14a9b8"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c3cbe0"/>
+    </linearGradient>
+    <clipPath id="badge">
+      <circle cx="256" cy="256" r="240"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#badge)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+
+    <!-- Beacon rays -->
+    <g fill="#fff3c4" opacity="0.14">
+      <path d="M256 196 L196 -40 L316 -40 Z"/>
+      <path d="M256 196 L470 -10 L540 90 Z"/>
+      <path d="M256 196 L42 -10 L-28 90 Z"/>
+      <path d="M256 196 L560 190 L560 290 Z"/>
+      <path d="M256 196 L-48 190 L-48 290 Z"/>
+    </g>
+
+    <!-- Pines -->
+    <path fill="#1d1640" d="M0 512 V318 L22 340 12 340 42 374 26 374 52 404 46 404 46 330 70 290 94 330 82 330 108 366 92 366 118 398 104 398 126 430 V512 Z"/>
+    <path fill="#1d1640" d="M512 512 V318 L490 340 500 340 470 374 486 374 460 404 466 404 466 330 442 290 418 330 430 330 404 366 420 366 394 398 408 398 386 430 V512 Z"/>
+  </g>
+
+  <!-- Shoulders -->
+  <path clip-path="url(#badge)" fill="#221d2b" d="M92 512 C96 412 150 340 256 340 C362 340 416 412 420 512 Z"/>
+
+  <!-- Headset band, behind the ears -->
+  <path d="M118 226 C106 24 406 24 394 226" fill="none" stroke="#17131f" stroke-width="36" stroke-linecap="round"/>
+  <path d="M118 226 C106 24 406 24 394 226" fill="none" stroke="url(#teal)" stroke-width="20" stroke-linecap="round"/>
+
+  <!-- Ears -->
+  <g fill="#221d2b">
+    <circle cx="154" cy="124" r="47"/>
+    <circle cx="358" cy="124" r="47"/>
+  </g>
+  <g fill="#8c5b4b">
+    <circle cx="157" cy="128" r="23"/>
+    <circle cx="355" cy="128" r="23"/>
+  </g>
+
+  <!-- Head -->
+  <path fill="#2b2536" d="M256 100 C344 100 392 157 392 228 L406 262 384 262 C374 322 322 358 256 358 C190 358 138 322 128 262 L106 262 120 228 C120 157 168 100 256 100 Z"/>
+  <path fill="#3a3249" d="M256 110 C316 110 354 138 372 178 C340 152 304 142 256 142 C208 142 172 152 140 178 C158 138 196 110 256 110 Z"/>
+
+  <!-- Brows and eyes -->
+  <g fill="#14101b">
+    <path d="M166 180 L238 199 235 212 167 197 Z"/>
+    <path d="M346 180 L274 199 277 212 345 197 Z"/>
+  </g>
+  <g fill="#fff7e6">
+    <ellipse cx="206" cy="220" rx="21" ry="17"/>
+    <ellipse cx="306" cy="220" rx="21" ry="17"/>
+  </g>
+  <g fill="#17111c">
+    <circle cx="211" cy="221" r="12"/>
+    <circle cx="301" cy="221" r="12"/>
+  </g>
+  <g fill="#6ff7e6">
+    <circle cx="216" cy="216" r="4.5"/>
+    <circle cx="306" cy="216" r="4.5"/>
+  </g>
+
+  <!-- Muzzle, nose and grin -->
+  <path fill="#d5a374" d="M256 226 C292 226 330 262 330 296 C330 328 298 346 256 346 C214 346 182 328 182 296 C182 262 220 226 256 226 Z"/>
+  <path fill="#17111c" d="M226 252 C240 240 272 240 286 252 C292 260 272 284 256 287 C240 284 220 260 226 252 Z"/>
+  <ellipse cx="245" cy="253" rx="10" ry="4.5" fill="#fff" opacity="0.45"/>
+  <path d="M256 286 V303 M220 306 C236 322 268 324 298 300" fill="none" stroke="#17111c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Ear cups and microphone -->
+  <g stroke="#17131f" stroke-width="8">
+    <rect x="90" y="182" width="52" height="104" rx="24" fill="url(#teal)"/>
+    <rect x="370" y="182" width="52" height="104" rx="24" fill="url(#teal)"/>
+  </g>
+  <g fill="#0f6f80">
+    <rect x="106" y="205" width="20" height="58" rx="10"/>
+    <rect x="386" y="205" width="20" height="58" rx="10"/>
+  </g>
+  <path d="M112 280 C112 312 140 325 170 322" fill="none" stroke="#17131f" stroke-width="11" stroke-linecap="round"/>
+  <ellipse cx="178" cy="321" rx="17" ry="12" fill="#17131f"/>
+  <circle cx="181" cy="319" r="4" fill="#ff4f8b"/>
+
+  <!-- Controller and paws, sized to sit inside the badge's rim -->
+  <g transform="translate(256 412) scale(0.86) translate(-256 -440)">
+    <!-- Controller -->
+    <path fill="url(#pad)" stroke="#17131f" stroke-width="9" stroke-linejoin="round" d="M184 358 H328 C366 358 388 380 397 416 L406 455 C414 492 374 506 352 478 L333 452 H179 L160 478 C138 506 98 492 106 455 L115 416 C124 380 146 358 184 358 Z"/>
+    <!-- Directional pad -->
+    <path fill="#2b2536" d="M164 377 H182 V392 H197 V410 H182 V425 H164 V410 H149 V392 H164 Z"/>
+    <!-- Face buttons -->
+    <circle cx="339" cy="381" r="10.5" fill="#ffc53d"/>
+    <circle cx="320" cy="401" r="10.5" fill="#2fb6ff"/>
+    <circle cx="358" cy="401" r="10.5" fill="#ff4f8b"/>
+    <circle cx="339" cy="421" r="10.5" fill="#3ddc84"/>
+    <!-- Menu buttons and sticks -->
+    <g fill="#8e97b3">
+      <rect x="229" y="376" width="21" height="9" rx="4.5"/>
+      <rect x="262" y="376" width="21" height="9" rx="4.5"/>
+    </g>
+    <g fill="#2b2536">
+      <circle cx="224" cy="420" r="19"/>
+      <circle cx="288" cy="420" r="19"/>
+    </g>
+    <g fill="#554a6c">
+      <circle cx="224" cy="420" r="10"/>
+      <circle cx="288" cy="420" r="10"/>
+    </g>
+
+    <!-- Paws -->
+    <g fill="#2b2536" stroke="#17131f" stroke-width="7" stroke-linejoin="round">
+      <path d="M88 436 C82 408 110 394 128 410 C146 426 148 462 130 478 C108 492 86 470 88 436 Z"/>
+      <path d="M424 436 C430 408 402 394 384 410 C366 426 364 462 382 478 C404 492 426 470 424 436 Z"/>
+    </g>
+    <g fill="none" stroke="#e8d5bd" stroke-width="7" stroke-linecap="round">
+      <path d="M124 421 L141 427 M128 441 L146 444 M123 461 L139 468"/>
+      <path d="M388 421 L371 427 M384 441 L366 444 M389 461 L373 468"/>
+    </g>
+
+  </g>
+
+  <circle cx="256" cy="256" r="244" fill="none" stroke="#17131f" stroke-width="12"/>
+  <circle cx="256" cy="256" r="233" fill="none" stroke="#ffd57a" stroke-width="4" opacity="0.85"/>
+</svg>

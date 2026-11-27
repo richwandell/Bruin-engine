@@ -2,7 +2,7 @@
  * Character animation: clips driven by movement, cross-fading, one-shot
  * actions, and inverse kinematics layered on top.
  */
-import { Engine, vec3, type AimIK, type Entity, type LimbIK, type Model, type Vec3 } from "game-engine";
+import { Engine, vec3, type AimIK, type Entity, type LimbIK, type Model, type Vec3 } from "bruin-engine";
 
 const HEIGHT = 1.9;
 const WALK_SPEED = 1.5;

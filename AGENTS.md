@@ -1,7 +1,7 @@
-# game-engine
+# Bruin
 
-A small 3D game engine written in Rust, compiled to WebAssembly and rendering
-with WebGL2. **Games are written in TypeScript** against the `game-engine`
+Bruin is a small 3D game engine written in Rust, compiled to WebAssembly and rendering
+with WebGL2. **Games are written in TypeScript** against the `bruin-engine`
 package in `sdk/`. Building a game does not require touching any Rust.
 
 ## Where to look
@@ -52,7 +52,7 @@ from here, so the engine is `../../game-engine` from a game. A game consumes the
     "preview": "vite preview",
     "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk"
   },
-  "dependencies": { "game-engine": "file:../../game-engine/sdk" },
+  "dependencies": { "bruin-engine": "file:../../game-engine/sdk" },
   "devDependencies": { "typescript": "^7.0.2", "vite": "^8.4.0" }
 }
 ```
@@ -70,7 +70,7 @@ const engine = realpathSync(fileURLToPath(new URL("../../game-engine/sdk", impor
 export default defineConfig({
   base: "./",
   // Pre-bundling would break the SDK's relative URL to its .wasm file.
-  optimizeDeps: { exclude: ["game-engine"] },
+  optimizeDeps: { exclude: ["bruin-engine"] },
   // The engine is linked from outside this folder.
   server: { fs: { allow: [here, engine] } },
 });
@@ -122,7 +122,7 @@ export default defineConfig({
 `src/main.ts`:
 
 ```ts
-import { Engine } from "game-engine";
+import { Engine } from "bruin-engine";
 
 const engine = await Engine.create(document.querySelector<HTMLCanvasElement>("#game")!);
 
@@ -173,7 +173,7 @@ Plan to do these in the game, with browser APIs, or extend the engine:
 
 - Audio (use Web Audio), UI and text (use HTML over the canvas), saving
   (`localStorage`).
-- Gamepad (use `navigator.getGamepads()`) and touch controls.
+- Touch controls, and input for more than one gamepad at a time.
 - Particles (pool entities), environment maps, and screen effects other than
   bloom and color grading.
 - Changing a mesh's vertices or a texture's pixels after creation.

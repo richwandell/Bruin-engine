@@ -1,4 +1,4 @@
-import type { Engine as Core } from "../wasm/engine_wasm.js";
+import type { Engine as Core } from "../wasm/bruin_wasm.js";
 import type { Animator } from "./animation.js";
 import { parseColor, type ColorInput, type Quat, type Vec3 } from "./math.js";
 import type { Material, Mesh } from "./resources.js";

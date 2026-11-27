@@ -3,7 +3,7 @@
 | File | Purpose | Run from the repository root |
 | --- | --- | --- |
 | `setup.sh` | Adds the wasm target and installs the pinned `wasm-bindgen` CLI into `.tools` | `npm run setup` (runs this, then `npm install`) |
-| `build-wasm.sh` | Release build of `engine-wasm`, bindings into `sdk/wasm` | `npm run build:wasm` |
+| `build-wasm.sh` | Release build of `bruin-wasm`, bindings into `sdk/wasm` | `npm run build:wasm` |
 | `make-demo-assets.mjs` | Regenerates the demos' `.glb` models (crate, tree and the rest) | `node scripts/make-demo-assets.mjs` |
 | `robot.mjs` | The animated robot used by the character demo | imported by the generator |
 | `gltf-writer.mjs` | Minimal glTF and PNG writer (`GltfBuilder`, `png`) | also used by `tests/fixtures.mjs` |

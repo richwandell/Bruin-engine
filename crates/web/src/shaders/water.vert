@@ -1,4 +1,4 @@
-// Gerstner waves, matching `engine_core::water`. Vertex red holds the depth of
+// Gerstner waves, matching `bruin_core::water`. Vertex red holds the depth of
 // the water divided by 8; waves die down in the shallows.
 layout(location = 0) in vec3 a_position;
 layout(location = 3) in mat4 a_model;

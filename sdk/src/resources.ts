@@ -1,4 +1,4 @@
-import type { Engine as Core } from "../wasm/engine_wasm.js";
+import type { Engine as Core } from "../wasm/bruin_wasm.js";
 import { parseColor, type ColorInput, type Vec2 } from "./math.js";
 
 abstract class Resource {

@@ -1,5 +1,5 @@
 // Rays against the scene's rigid geometry. The textures hold the arrays of
-// `engine_core::tracing`, whose `occluded` walks them in the same way.
+// `bruin_core::tracing`, whose `occluded` walks them in the same way.
 #define MAX_SCENE_VISITS 512
 #define MAX_MESH_VISITS 512
 

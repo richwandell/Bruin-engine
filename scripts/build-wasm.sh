@@ -8,10 +8,10 @@ if [[ ! -x .tools/bin/wasm-bindgen ]]; then
   exit 1
 fi
 
-cargo build --release --target wasm32-unknown-unknown -p engine-wasm
+cargo build --release --target wasm32-unknown-unknown -p bruin-wasm
 .tools/bin/wasm-bindgen \
   --target web \
   --remove-name-section \
   --remove-producers-section \
   --out-dir sdk/wasm \
-  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/engine_wasm.wasm"
+  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/bruin_wasm.wasm"

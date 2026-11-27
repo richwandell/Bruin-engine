@@ -1,6 +1,6 @@
 # crates/core: platform independent engine logic
 
-Package `engine-core`. No browser dependencies, so everything here is unit
+Package `bruin-core`. No browser dependencies, so everything here is unit
 tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 
 | File in `src/` | Contents |

@@ -4,7 +4,7 @@
 //! and a last pass puts everything on the canvas.
 
 use crate::gl::{self, uniforms};
-use engine_core::glam::Vec3;
+use bruin_core::glam::Vec3;
 use web_sys::{
     WebGl2RenderingContext as Gl, WebGlFramebuffer, WebGlProgram, WebGlRenderbuffer, WebGlTexture,
 };

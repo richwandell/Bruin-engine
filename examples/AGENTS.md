@@ -26,14 +26,14 @@ Larger games live outside this repository, if present:
   movement, follow camera using `raycastColliders`, minimap.
 - `../../games/street-takeover`: custom frame loop with pause, fixed step car
   simulation independent of the engine, pooled effects, merged static geometry,
-  gamepad and Web Audio.
+  gamepad driving and menus, and Web Audio.
 
 ## Shape of a demo
 
 `index.html` (canvas and HTML HUD), `src/main.ts`, `public/models/` (served at
-`models/...`), `package.json` depending on `"game-engine": "*"`, a
+`models/...`), `package.json` depending on `"bruin-engine": "*"`, a
 `tsconfig.json` extending `../tsconfig.base.json`, and a `vite.config.js` that
-excludes `game-engine` from `optimizeDeps`.
+excludes `bruin-engine` from `optimizeDeps`.
 
 Adding a demo: the root workspaces pick up `examples/*`, but add `dev:<name>`
 and the `build` entry in the root `package.json`, then run `npm install`.

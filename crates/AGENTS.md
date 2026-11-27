@@ -2,8 +2,8 @@
 
 | Crate | Package | Contents |
 | --- | --- | --- |
-| [core](core/AGENTS.md) | `engine-core` | Platform independent logic, testable natively |
-| [web](web/AGENTS.md) | `engine-wasm` | WebGL2 renderer, shaders, wasm bindings |
+| [core](core/AGENTS.md) | `bruin-core` | Platform independent logic, testable natively |
+| [web](web/AGENTS.md) | `bruin-wasm` | WebGL2 renderer, shaders, wasm bindings |
 
 Games do not need these: they use the TypeScript API in
 [../sdk/AGENTS.md](../sdk/AGENTS.md).

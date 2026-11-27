@@ -1,35 +1,12 @@
+import { ButtonState } from "./buttons.js";
+import { GamepadInput } from "./gamepad.js";
+
 /** Bit in `PointerEvent.buttons` for each `PointerEvent.button` number. */
 const BUTTON_BITS = [1, 4, 2, 8, 16];
 const SCROLL_KEYS = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-class ButtonState<T> {
-  readonly down = new Set<T>();
-  readonly pressed = new Set<T>();
-  readonly released = new Set<T>();
-
-  set(button: T, isDown: boolean): void {
-    if (isDown === this.down.has(button)) return;
-    if (isDown) {
-      this.down.add(button);
-      this.pressed.add(button);
-    } else {
-      this.down.delete(button);
-      this.released.add(button);
-    }
-  }
-
-  releaseAll(): void {
-    for (const button of [...this.down]) this.set(button, false);
-  }
-
-  endFrame(): void {
-    this.pressed.clear();
-    this.released.clear();
-  }
-}
-
 /**
- * Polled keyboard and mouse state. Keys are named by `KeyboardEvent.code`
+ * Polled keyboard, mouse and gamepad state. Keys are named by `KeyboardEvent.code`
  * (`"KeyW"`, `"Space"`, `"ShiftLeft"`), which is independent of keyboard layout.
  * Mouse buttons are 0 (left), 1 (middle) and 2 (right).
  *
@@ -39,6 +16,8 @@ export class Input {
   #keys = new ButtonState<string>();
   #buttons = new ButtonState<number>();
   #abort = new AbortController();
+
+  readonly gamepad = new GamepadInput();
 
   /** In CSS pixels from the canvas's top left. */
   readonly mouse = { x: 0, y: 0 };
@@ -162,6 +141,7 @@ export class Input {
   endFrame(): void {
     this.#keys.endFrame();
     this.#buttons.endFrame();
+    this.gamepad.endFrame();
     this.mouseDelta.x = 0;
     this.mouseDelta.y = 0;
     this.wheelDelta = 0;

@@ -1,6 +1,6 @@
 # sdk: the TypeScript API
 
-The npm package `game-engine`. This is the only layer game code imports.
+The npm package `bruin-engine`. This is the only layer game code imports.
 
 | File | Contents |
 | --- | --- |
@@ -15,6 +15,8 @@ The npm package `game-engine`. This is the only layer game code imports.
 | `src/camera.ts` | `Camera` |
 | `src/environment.ts` | Background, sky, sun, ambient, fog, wind |
 | `src/input.ts` | Keyboard and mouse |
+| `src/gamepad.ts` | `engine.input.gamepad` |
+| `src/buttons.ts` | Pressed and released bookkeeping for both |
 | `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3` helpers |
 | `dist/`, `wasm/` | Generated (`npm run build:sdk`, `build:wasm`). Do not edit |
 
@@ -100,6 +102,15 @@ input.isMouseDown(button); input.wasMousePressed(button); input.wasMouseReleased
 input.mouse; input.mouseDelta; input.wheelDelta;
 input.requestPointerLock(); input.exitPointerLock(); input.pointerLocked; input.endFrame();
 
+// gamepad
+const pad = input.gamepad;  pad.connected; pad.id; pad.deadZone = 0.15;
+pad.leftStick; pad.rightStick;            // { x, y }, +y is down
+pad.leftTrigger; pad.rightTrigger;        // 0..1
+pad.isDown("a"); pad.wasPressed("start"); pad.wasReleased("rightBumper");
+// a b x y leftBumper rightBumper leftTrigger rightTrigger back start
+// leftStick rightStick up down left right home
+pad.rumble({ duration, strong, weak });
+
 // animation and IK
 instance.animator?.play(name, { loop, speed, fade, restart }); // .stop({ fade })
 animator.clips; animator.has(name); animator.current; animator.time; animator.paused;
@@ -130,6 +141,21 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   `update(dt); engine.step(paused ? 0 : dt); engine.render(); engine.input.endFrame();`
   Forgetting `endFrame` leaves "pressed" state stuck.
 - "Pressed" and "released" are true for one frame only.
+
+**Gamepads**
+
+- Support keyboard and pad together: read both each frame and combine them.
+  Keep stick movement analog rather than rounding it to -1, 0 or 1.
+- Sticks give `+y` downward, so forward is `-leftStick.y`.
+- Always read triggers through `leftTrigger` and `rightTrigger`, never raw
+  `navigator.getGamepads()`: Chrome on macOS reports a DualShock 3's triggers as
+  half pulled at all times, which the engine corrects (they become 0 or 1).
+- Name buttons for players on both kinds of pad, such as "A / Cross".
+- Make menus work from the pad (move focus with the d-pad, `a` to choose, `b`
+  to go back), or a pad player cannot start the game.
+- A pad button press is not a "user gesture": it cannot start Web Audio or
+  request pointer lock or fullscreen.
+- To test, replace `navigator.getGamepads` with a function returning a fake pad.
 
 **Physics**
 

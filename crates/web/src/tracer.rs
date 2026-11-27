@@ -1,9 +1,9 @@
-//! Keeps the ray traced scene, built by `engine_core::tracing`, in textures for
+//! Keeps the ray traced scene, built by `bruin_core::tracing`, in textures for
 //! the shaders.
 
 use crate::renderer::Uniforms;
-use engine_core::scene::Scene;
-use engine_core::tracing::{TraceScene, NODE_FLOATS};
+use bruin_core::scene::Scene;
+use bruin_core::tracing::{TraceScene, NODE_FLOATS};
 use web_sys::{WebGl2RenderingContext as Gl, WebGlTexture};
 
 /// Floats in a row of a data texture: 2048 texels of four. Must match `read`

@@ -896,6 +896,145 @@ try {
     assert.equal(result.otherError, 0);
   });
 
+  await check("gamepads report sticks, buttons, triggers and rumble", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      engine.stop();
+      const { input } = engine;
+      const pad = input.gamepad;
+      const original = navigator.getGamepads;
+      let pads = [];
+      navigator.getGamepads = () => pads;
+      const rumbles = [];
+      const fake = (index, mapping = "standard") => ({
+        index,
+        id: `pad ${index}`,
+        mapping,
+        connected: true,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+        vibrationActuator: {
+          playEffect: (type, options) => (rumbles.push([type, options]), Promise.resolve()),
+        },
+      });
+      const press = (p, i, down = true) => (p.buttons[i] = { pressed: down, value: down ? 1 : 0 });
+      /** Ends the frame, so that the next reading starts a new one. */
+      const next = () => input.endFrame();
+      const edges = () => [pad.isDown("a"), pad.wasPressed("a"), pad.wasReleased("a")];
+      const out = {};
+
+      next();
+      out.none = [pad.connected, pad.id, pad.leftStick, pad.rightTrigger, ...edges()];
+      pad.rumble();
+
+      const first = fake(0);
+      pads = [null, first];
+      next();
+      first.axes = [0.1, 0.05, 1, 1];
+      out.resting = pad.leftStick;
+      out.corner = Math.hypot(pad.rightStick.x, pad.rightStick.y);
+      first.axes = [0.575, 0, 0, 0];
+      next();
+      out.half = pad.leftStick.x;
+      pad.deadZone = 0;
+      out.raw = pad.leftStick.x;
+      pad.deadZone = 0.15;
+
+      // A DualShock 3 in Chrome on macOS says halfway whatever its triggers do.
+      first.buttons[6] = { pressed: false, value: 0.5 };
+      first.buttons[7] = { pressed: false, value: 0.5 };
+      next();
+      out.stuck = [pad.leftTrigger, pad.rightTrigger, pad.isDown("rightTrigger")];
+      first.buttons[7] = { pressed: true, value: 0.5 };
+      next();
+      out.digital = [pad.leftTrigger, pad.rightTrigger, pad.isDown("rightTrigger")];
+      first.buttons[7] = { pressed: true, value: 128 / 255 };
+      next();
+      out.nearHalf = pad.rightTrigger;
+      first.buttons[6] = { pressed: false, value: 0 };
+
+      press(first, 0);
+      first.buttons[7] = { pressed: true, value: 0.4 };
+      next();
+      out.pressed = edges();
+      out.trigger = [pad.rightTrigger, pad.leftTrigger];
+      out.again = edges();
+      next();
+      out.held = edges();
+      press(first, 0, false);
+      next();
+      out.released = edges();
+      // A frame in which the game reads nothing still moves time on.
+      next();
+      press(first, 0);
+      next();
+      next();
+      out.unread = edges();
+
+      // The pad being used takes over, and the other's buttons are let go.
+      press(first, 0, false);
+      first.buttons[7] = { pressed: false, value: 0 };
+      const second = fake(1, "");
+      pads = [first, second];
+      next();
+      out.stays = pad.id;
+      press(second, 9);
+      next();
+      out.switched = [pad.id, pad.wasPressed("start")];
+      pad.rumble({ duration: 90, strong: 2, weak: -1 });
+
+      pads = [first];
+      next();
+      out.unplugged = [pad.id, pad.isDown("start"), pad.wasReleased("start")];
+
+      navigator.getGamepads = () => {
+        throw new Error("blocked");
+      };
+      next();
+      out.blocked = pad.connected;
+
+      // In the engine's own loop a press is seen exactly once.
+      navigator.getGamepads = () => [first];
+      next();
+      let seen = 0;
+      let frames = 0;
+      engine.run(() => {
+        if (frames++ === 3) press(first, 3);
+        if (pad.wasPressed("y")) seen++;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      engine.stop();
+      out.loop = [seen, frames > 6];
+      navigator.getGamepads = original;
+      next();
+      out.rumbles = rumbles;
+      return out;
+    });
+    const origin = { x: 0, y: 0 };
+    assert.deepEqual(result.none, [false, "", origin, 0, false, false, false]);
+    assert.deepEqual(result.resting, origin);
+    assert.ok(Math.abs(result.corner - 1) < 1e-9, `corner ${result.corner}`);
+    assert.ok(Math.abs(result.half - 0.5) < 1e-9, `half ${result.half}`);
+    assert.ok(Math.abs(result.raw - 0.575) < 1e-9, `raw ${result.raw}`);
+    assert.deepEqual(result.pressed, [true, true, false]);
+    assert.deepEqual(result.again, [true, true, false]);
+    assert.deepEqual(result.stuck, [0, 0, false]);
+    assert.deepEqual(result.digital, [0, 1, true]);
+    assert.equal(result.nearHalf, 128 / 255);
+    assert.deepEqual(result.trigger, [0.4, 0]);
+    assert.deepEqual(result.held, [true, false, false]);
+    assert.deepEqual(result.released, [false, false, true]);
+    assert.deepEqual(result.unread, [true, false, false]);
+    assert.equal(result.stays, "pad 0");
+    assert.deepEqual(result.switched, ["pad 1", true]);
+    assert.deepEqual(result.unplugged, ["pad 0", false, true]);
+    assert.equal(result.blocked, false);
+    assert.deepEqual(result.loop, [1, true]);
+    assert.deepEqual(result.rumbles, [
+      ["dual-rumble", { duration: 90, strongMagnitude: 1, weakMagnitude: 0 }],
+    ]);
+  });
+
   await check("a dropped model file is added to the game", async () => {
     await page.reload();
     await loaded();

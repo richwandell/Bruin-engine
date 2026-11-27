@@ -1,4 +1,4 @@
-import type { Engine as Core } from "../wasm/engine_wasm.js";
+import type { Engine as Core } from "../wasm/bruin_wasm.js";
 
 export interface PlayOptions {
   /** Default true. A clip that does not loop holds its last pose. */

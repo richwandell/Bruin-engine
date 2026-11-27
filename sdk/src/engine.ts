@@ -1,4 +1,4 @@
-import init, { Engine as Core, type InitInput, type ModelData } from "../wasm/engine_wasm.js";
+import init, { Engine as Core, type InitInput, type ModelData } from "../wasm/bruin_wasm.js";
 import { Animator } from "./animation.js";
 import { Camera } from "./camera.js";
 import { CharacterController, type CharacterOptions } from "./controller.js";

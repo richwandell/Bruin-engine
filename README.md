@@ -1,7 +1,12 @@
-# game-engine
+<p align="center">
+  <img src="assets/bruin.svg" width="240"
+       alt="Bruin: a black bear wearing a headset and holding a game controller">
+</p>
 
-A small 3D game engine written in Rust, compiled to WebAssembly, rendering with
-WebGL2. Games are written in TypeScript.
+# Bruin
+
+Bruin is a small 3D game engine written in Rust, compiled to WebAssembly,
+rendering with WebGL2. Games are written in TypeScript.
 
 ## Quick start
 
@@ -25,7 +30,7 @@ Each demo is a self-contained project in its own folder under `examples`.
 ## Writing a game
 
 ```ts
-import { Engine } from "game-engine";
+import { Engine } from "bruin-engine";
 
 const engine = await Engine.create(document.querySelector("canvas")!);
 
@@ -145,6 +150,25 @@ Moving the character through the world is up to your code: the engine plays
 whatever motion is in a clip, and does not turn it into movement of the root.
 See [the character demo](examples/character-animation/src/main.ts) for a complete controller.
 
+## Gamepads
+
+```ts
+const pad = engine.input.gamepad;
+
+engine.run(() => {
+  const { x, y } = pad.leftStick; // zeros within the dead zone
+  const throttle = pad.rightTrigger; // 0..1
+  if (pad.wasPressed("a")) pad.rumble({ duration: 150, strong: 0.6 });
+});
+```
+
+Buttons go by their Xbox names, which mean positions: `"a"` is the bottom face
+button on any standard pad. A browser reveals a pad only after one of its
+buttons is pressed. A DualShock 3 in Chrome on macOS has no trigger pressure, so
+its triggers read 0 or 1. With several connected, the one last used is followed, so
+there is no support for local multiplayer yet. Rumble works where the browser
+and pad support it.
+
 ## Outdoor worlds
 
 ### Characters on terrain
@@ -254,6 +278,7 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | `engine.camera` | `position`, `lookAt`, `setEuler`, `setPerspective`, `setOrthographic`, `screenRay` |
 | `engine.environment` | `setBackground`, `setSky`, `setSun`, `setAmbient`, `setFog`, `setWind`, `setInteractor` |
 | `engine.input` | `isDown`, `wasPressed`, `axis`, mouse buttons, `mouse`, `mouseDelta`, `wheelDelta`, pointer lock |
+| `engine.input.gamepad` | `connected`, `isDown`, `wasPressed`, `leftStick`, `rightStick`, triggers, `deadZone`, `rumble` |
 
 Every option is documented on its TypeScript type.
 
@@ -270,7 +295,7 @@ Two things worth knowing:
 | --- | --- |
 | `crates/core` | Platform independent Rust: scene graph, geometry, glTF import, animation, skinning, IK, physics and characters (on Rapier), water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/web` | WebGL2 renderer, shaders and wasm bindings |
-| `sdk` | The TypeScript API (npm package `game-engine`) |
+| `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `scripts` | Build scripts, and the generator for the demos' models |
 | `tests/smoke.mjs` | Browser tests of the API against the demos |
@@ -318,3 +343,17 @@ npm test               # both
   flatter than in model viewers.
 - Post-processing is bloom and color grading only: no ambient occlusion, depth of
   field or motion blur. Fog and transparency still blend as they do without it.
+
+## License
+
+Copyright 2026 Rich Wandell. Licensed under the [Apache License 2.0](LICENSE).
+
+You may use, change and share this engine, including in commercial games. When
+you share it, or anything built with it, you must give credit:
+
+- include a copy of the [license](LICENSE),
+- include the attribution in [NOTICE](NOTICE), for example in your game's
+  credits or an accompanying notices file, and
+- say so in any engine files you changed.
+
+The license itself sets out the exact terms.

@@ -35,7 +35,7 @@ const WIDTHS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
 export class GltfBuilder {
   json = {
-    asset: { version: "2.0", generator: "game-engine scripts/gltf-writer.mjs" },
+    asset: { version: "2.0", generator: "bruin-engine scripts/gltf-writer.mjs" },
     scene: 0,
     scenes: [{ nodes: [] }],
     nodes: [],

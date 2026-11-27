@@ -39,6 +39,8 @@ export type {
   WindOptions,
 } from "./environment.js";
 export { Input } from "./input.js";
+export { GamepadInput } from "./gamepad.js";
+export type { PadButton, RumbleOptions } from "./gamepad.js";
 export { Material, Mesh, Texture } from "./resources.js";
 export type {
   MaterialOptions,

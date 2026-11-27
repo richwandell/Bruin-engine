@@ -6,7 +6,7 @@ import {
   type Model,
   type ModelInstanceOptions,
   type Vec3,
-} from "game-engine";
+} from "bruin-engine";
 
 const RADIUS = 0.6;
 const ACCELERATION = 28;

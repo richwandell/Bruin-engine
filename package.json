@@ -1,5 +1,5 @@
 {
-  "name": "game-engine-workspace",
+  "name": "bruin-workspace",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -9,7 +9,7 @@
   "scripts": {
     "setup": "./scripts/setup.sh && npm install",
     "build:wasm": "./scripts/build-wasm.sh",
-    "build:sdk": "npm run build -w game-engine",
+    "build:sdk": "npm run build -w bruin-engine",
     "build": "npm run build:wasm && npm run build:sdk && npm run build -w orb-collector -w character-animation",
     "dev": "npm run dev:orbs",
     "dev:orbs": "npm run build:wasm && npm run build:sdk && npm run dev -w orb-collector",

@@ -1,11 +1,11 @@
 # crates/web: renderer and wasm bindings
 
-Package `engine-wasm`. Build from the repository root with `npm run build:wasm`,
+Package `bruin-wasm`. Build from the repository root with `npm run build:wasm`,
 which writes the JS bindings to `sdk/wasm`.
 
 | File in `src/` | Contents |
 | --- | --- |
-| `lib.rs` | The `wasm_bindgen` API: thin, handle based calls into `engine-core` |
+| `lib.rs` | The `wasm_bindgen` API: thin, handle based calls into `bruin-core` |
 | `renderer.rs` | WebGL2 resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |

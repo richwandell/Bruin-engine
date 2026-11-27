@@ -4,14 +4,14 @@
 use crate::gl::{self, uniforms};
 use crate::post::{Post, Settings};
 use crate::tracer::Tracer;
-use engine_core::arena::Arena;
-use engine_core::camera::Projection;
-use engine_core::geometry::Geometry;
-use engine_core::glam::{Mat4, Vec3};
-use engine_core::material::{Material, Surface, TextureSlot};
-use engine_core::render_list::{Batch, RenderList, FLOATS_PER_INSTANCE, MAX_POINT_LIGHTS};
-use engine_core::scene::Scene;
-use engine_core::water::{self, WAVE_COUNT};
+use bruin_core::arena::Arena;
+use bruin_core::camera::Projection;
+use bruin_core::geometry::Geometry;
+use bruin_core::glam::{Mat4, Vec3};
+use bruin_core::material::{Material, Surface, TextureSlot};
+use bruin_core::render_list::{Batch, RenderList, FLOATS_PER_INSTANCE, MAX_POINT_LIGHTS};
+use bruin_core::scene::Scene;
+use bruin_core::water::{self, WAVE_COUNT};
 use std::collections::HashMap;
 use web_sys::{
     HtmlCanvasElement, ImageBitmap, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlFramebuffer,

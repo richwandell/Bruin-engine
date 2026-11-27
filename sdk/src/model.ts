@@ -1,4 +1,4 @@
-import { ModelData, model_buffer_uris } from "../wasm/engine_wasm.js";
+import { ModelData, model_buffer_uris } from "../wasm/bruin_wasm.js";
 import type { Engine } from "./engine.js";
 import type { Entity, EntityOptions } from "./entity.js";
 import type { Quat, Vec3 } from "./math.js";

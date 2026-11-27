@@ -36,6 +36,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "bruin-core"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "gltf",
+ "rapier3d",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bruin-wasm"
+version = "0.1.0"
+dependencies = [
+ "bruin-core",
+ "bytemuck",
+ "console_error_panic_hook",
+ "js-sys",
+ "serde_json",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -88,30 +112,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eabffdaee24bd1bf95c5ef7cec31260444317e72ea56c4c91750e8b7ee58d5f1"
 dependencies = [
  "log",
-]
-
-[[package]]
-name = "engine-core"
-version = "0.1.0"
-dependencies = [
- "glam 0.33.12",
- "gltf",
- "rapier3d",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "engine-wasm"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "console_error_panic_hook",
- "engine-core",
- "js-sys",
- "serde_json",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
