@@ -67,9 +67,14 @@ export class GltfBuilder {
       count: array.length / width,
       type,
     };
-    const column = (c) => Array.from(array).filter((_, i) => i % width === c);
-    accessor.min = Array.from({ length: width }, (_, c) => Math.min(...column(c)));
-    accessor.max = Array.from({ length: width }, (_, c) => Math.max(...column(c)));
+    // A loop, since a large mesh has too many values to spread into Math.min.
+    accessor.min = Array(width).fill(Infinity);
+    accessor.max = Array(width).fill(-Infinity);
+    for (let i = 0; i < array.length; i++) {
+      const c = i % width;
+      accessor.min[c] = Math.min(accessor.min[c], array[i]);
+      accessor.max[c] = Math.max(accessor.max[c], array[i]);
+    }
     return this.json.accessors.push(accessor) - 1;
   }
 

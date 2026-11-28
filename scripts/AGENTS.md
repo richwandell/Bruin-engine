@@ -6,6 +6,8 @@
 | `build-wasm.sh` | Release build of `bruin-wasm`, bindings into `sdk/wasm` | `npm run build:wasm` |
 | `make-demo-assets.mjs` | Regenerates the demos' `.glb` models (crate, tree and the rest) | `node scripts/make-demo-assets.mjs` |
 | `robot.mjs` | The animated robot used by the character demo | imported by the generator |
+| `make-bruin.mjs` | Sculpts the Bruin mascot from the logo into `assets/bruin.glb` | `node scripts/make-bruin.mjs` |
+| `sculpt.mjs` | Distance shapes, surface meshing, tubes and rotations for sculpting in code | imported by `make-bruin.mjs` |
 | `gltf-writer.mjs` | Minimal glTF and PNG writer (`GltfBuilder`, `png`) | also used by `tests/fixtures.mjs` |
 
 ## Making models for a game
