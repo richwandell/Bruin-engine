@@ -2,6 +2,10 @@
 
 The npm package `bruin-engine`. This is the only layer game code imports.
 
+It is a thin layer: behavior lives in the Rust core (see
+[../crates/AGENTS.md](../crates/AGENTS.md)), and these files wrap it and do what
+only a browser can. Do not add logic here.
+
 | File | Contents |
 | --- | --- |
 | `src/index.ts` | Everything public. Add new exports here |
@@ -15,9 +19,16 @@ The npm package `bruin-engine`. This is the only layer game code imports.
 | `src/camera.ts` | `Camera` |
 | `src/environment.ts` | Background, sky, sun, ambient, fog, wind |
 | `src/input.ts` | Keyboard and mouse |
+| `src/navigation.ts` | `Navigation`: walkable grid and paths |
+| `src/particles.ts` | `Particles` |
+| `src/geometry.ts` | 2D shape queries, also `bruin-engine/geometry` |
+| `src/runtime.ts` | `loadBruin`, which loads the wasm module |
+| `src/mesh-builder.ts` | `MeshBuilder`: colored solids merged into one mesh |
+| `src/follow-camera.ts` | `FollowCamera` |
+| `src/menu.ts` | `MenuControls`: HTML menus from keyboard and pad |
 | `src/gamepad.ts` | `engine.input.gamepad` |
 | `src/buttons.ts` | Pressed and released bookkeeping for both |
-| `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3` helpers |
+| `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3`, headings, seeded random; also `bruin-engine/math` |
 | `dist/`, `wasm/` | Generated (`npm run build:sdk`, `build:wasm`). Do not edit |
 
 Every option is documented on its TypeScript type: read the source file when
@@ -49,6 +60,7 @@ engine.setPostProcessing(null);  engine.postProcessing;
 engine.createBox({ width, height, depth });  engine.createPlane({ width, depth });
 engine.createSphere({ radius, segments, rings });  engine.createTorus({ radius, tube });
 engine.createCylinder({ radiusTop, radiusBottom, height, segments }); // radius 0 = cone
+engine.createPrism({ points: [[x, z], ...], height, closed, caps });
 engine.createMesh({ positions, normals, uvs, colors, colorSpace, indices });
 engine.createMaterial(options);  material.set(changes);  material.options;
 engine.createTexture({ width, height, data }, { filter, wrap, colorSpace }); // ImageData works
@@ -83,12 +95,25 @@ body.velocity; body.grounded; body.ground; body.groundNormal; body.gravityScale;
 // queries
 engine.raycast(origin, direction, { maxDistance, ignore });         // visible meshes
 engine.raycastColliders(origin, direction, { maxDistance, ignore }); // solids only
+engine.raycastCollidersAll(origin, direction, opts); // every solid passed through
 engine.pick(cssX, cssY, options);   // -> { entity, distance, point, normal } | null
 
 // camera
 engine.camera.position; engine.camera.forward; engine.camera.lookAt(p); engine.camera.setEuler(x, y, z);
 engine.camera.setPerspective({ fov, near, far });  engine.camera.setOrthographic({ height, near, far });
 engine.camera.screenRay(cssX, cssY);
+engine.camera.worldToScreen(point);       // -> { x, y, depth } | null (behind)
+
+// navigation
+const nav = engine.createNavigation({ min, max, cellSize, radius, height,
+  stepHeight, maxSlope, reachableFrom });
+nav.findPath(from, to, { reach });        // -> Vec3[] (excluding from) | null
+nav.nearestPoint(point, reach); nav.canWalkStraight(a, b); nav.destroy();
+
+// particles (advanced by engine.step)
+const p = engine.createParticles({ capacity, gravity, drag, additive, glow });
+p.emit({ position, count, jitter, velocity, spread, life, size, color, endColor, opacity });
+p.count; p.clear(); p.destroy();
 
 // environment (chainable)
 engine.environment.setBackground(color).setSky({ top, horizon, clouds })
@@ -111,6 +136,27 @@ pad.isDown("a"); pad.wasPressed("start"); pad.wasReleased("rightBumper");
 // leftStick rightStick up down left right home
 pad.rumble({ duration, strong, weak });
 
+// camera that follows, and menus
+const follow = engine.createFollowCamera({ offset, lead, smoothing });
+follow.snap(target); follow.update(dt, target, velocity); follow.shake(amount);
+follow.zoom; follow.focus;
+const menu = engine.createMenuControls({ items: () => buttons, cancel });
+menu.focusFirst(); menu.update(); menu.move(1); menu.destroy();
+
+// building scenery: shapes chain, and the builder is mesh data
+const m = new MeshBuilder();
+m.box(center, size, color, { yaw, bend }).rod(from, to, radius, color, { segments });
+m.blob(center, radii, color, { seed, lumps }).face(corners, color);
+engine.createMesh(m);
+
+// helpers needing no engine, usable in Node: "bruin-engine/math" and
+// "bruin-engine/geometry". Await loadBruin() first where there is no Engine.
+await loadBruin();
+clamp; heading(dx, dz); turnBetween(a, b); turnToward(a, b, step); random(seed);
+insidePolygon; insideAnyPolygon; distanceToSegment; distanceToLine;
+distanceToLines(lines, { closed, radii }); // -> (x, z) => nearest, for many points
+polygonBounds; polygonArea; averagePoint; pointsAlongLine; orientedBox; trimOutline;
+
 // animation and IK
 instance.animator?.play(name, { loop, speed, fade, restart }); // .stop({ fade })
 animator.clips; animator.has(name); animator.current; animator.time; animator.paused;
@@ -132,6 +178,15 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   them per frame or per respawn.
 - Copy before destroying while iterating: `[...engine.entities]`.
 
+**Loading**
+
+- Everything runs in the wasm module. `Engine.create` loads it; before that, or
+  in a Node test, `await loadBruin()`. Do not call SDK functions at a module's
+  top level.
+- Ask many questions of the same shapes through `insideAnyPolygon` and
+  `distanceToLines`, which keep them in the engine, not one call per shape.
+- `input.mouse` and `input.mouseDelta` are copies: read them each frame.
+
 **Frame loop**
 
 - `run` does: your `update`, then animation, physics at a fixed 120 Hz and IK,
@@ -151,8 +206,8 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   `navigator.getGamepads()`: Chrome on macOS reports a DualShock 3's triggers as
   half pulled at all times, which the engine corrects (they become 0 or 1).
 - Name buttons for players on both kinds of pad, such as "A / Cross".
-- Make menus work from the pad (move focus with the d-pad, `a` to choose, `b`
-  to go back), or a pad player cannot start the game.
+- Make menus work from the pad with `createMenuControls`, or a pad player
+  cannot start the game. Call its `update` once a frame.
 - A pad button press is not a "user gesture": it cannot start Web Audio or
   request pointer lock or fullscreen.
 - To test, replace `navigator.getGamepads` with a function returning a fake pad.
@@ -186,6 +241,8 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   mesh, often a child of the one with the body: walk up `parent` to find it.
 - `raycastColliders` is much cheaper and ignores sensors and characters. Its
   `ignore` skips that one entity, not its children.
+- To fade what hides the player, cast `raycastCollidersAll` from them to the
+  camera. A prism collider is only as tall as its mesh, so include the roof.
 
 **Models and animation**
 
@@ -203,6 +260,19 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   names throw.
 - Create aim IK right after `instantiate`, in the rest pose. Limb IK needs the
   bone to have a parent and grandparent.
+
+**Navigation and particles**
+
+- Build navigation after the level's colliders and static bodies exist. It is a
+  snapshot: characters, sensors and moving bodies are ignored.
+- Keep `max[1]` below roofs and canopies with colliders, since ground is the
+  highest surface under it. Pass `reachableFrom` so that wall tops and the
+  insides of buildings are dropped.
+- `radius` should be at least the character's. Steer toward `path[0]` and ask
+  again a few times a second, not for every walker on every frame.
+- A prism collider is hollow, like any mesh collider. An open prism makes an
+  invisible wall along a line, such as a riverbank.
+- Particles move only when the engine steps, so a paused game freezes them.
 
 **Materials and rendering**
 

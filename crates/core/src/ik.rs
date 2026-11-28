@@ -66,6 +66,34 @@ impl Scene {
     }
 
     /// `forward` is the world space direction the bone currently faces.
+    /// Aim IK with the usual meaning of its options. `forward` is the way the
+    /// bone faces now, in the space of `reference` (`Some(None)` is the world).
+    /// By default that space is the model the bone belongs to, or the bone
+    /// itself, and the direction is a glTF model's front (+Z), or an ordinary
+    /// entity's (-Z).
+    pub fn add_aim_ik_facing(
+        &mut self,
+        bone: u32,
+        reference: Option<Option<u32>>,
+        forward: Option<Vec3>,
+    ) -> Result<u32, SceneError> {
+        let model = self.model_root_of(bone);
+        let space = reference.unwrap_or_else(|| Some(model.unwrap_or(bone)));
+        let front = if model.is_some() {
+            Vec3::Z
+        } else {
+            Vec3::NEG_Z
+        };
+        let mut direction = forward.unwrap_or(front);
+        if let Some(space) = space {
+            direction = self.world_matrix(space)?.transform_vector3(direction);
+        }
+        let direction = direction
+            .try_normalize()
+            .ok_or(SceneError::BadShape("the forward direction cannot be zero"))?;
+        self.add_aim_ik(bone, direction)
+    }
+
     pub fn add_aim_ik(&mut self, bone: u32, forward: Vec3) -> Result<u32, SceneError> {
         let world = self.world_matrix(bone)?;
         let axis = if world.determinant().abs() > 1e-12 {

@@ -101,20 +101,17 @@ const SHAPE_TYPES = {
  * instead of mutating the returned array. Using a destroyed entity throws.
  */
 export class Entity {
-  name = "";
   /** Free for your game to use. */
   readonly userData: Record<string, unknown> = {};
 
   #mesh: Mesh | null = null;
   #material: Material | null = null;
-  #parent: Entity | null = null;
-  #children = new Set<Entity>();
+  // Copies of what the core holds, still readable once the entity is gone.
+  #name = "";
   #visible = true;
   #castShadow = true;
   #alive = true;
   #animator: Animator | null = null;
-  /** @internal Whether this is the root of a model instance. */
-  isModelRoot = false;
   /** @internal */
   readonly collisionHandlers = new Set<CollisionHandler>();
 
@@ -122,8 +119,26 @@ export class Entity {
   constructor(
     private readonly core: Core,
     private readonly onDestroy: (ids: Uint32Array) => void,
+    private readonly lookup: (id: number) => Entity | undefined,
     readonly id: number,
   ) {}
+
+  /** For finding it again with `find`. Need not be unique. */
+  get name(): string {
+    return this.#name;
+  }
+  set name(name: string) {
+    if (this.#alive) this.core.set_entity_name(this.id, name);
+    this.#name = name;
+  }
+
+  /** @internal Takes note of what the core set up, as for a model instance. */
+  adopt(mesh: Mesh | null, material: Material | null, castShadow: boolean): void {
+    this.#name = this.core.entity_name(this.id);
+    this.#mesh = mesh;
+    this.#material = material;
+    this.#castShadow = castShadow;
+  }
 
   get alive(): boolean {
     return this.#alive;
@@ -253,30 +268,24 @@ export class Entity {
   // ----- hierarchy ---------------------------------------------------------
 
   get parent(): Entity | null {
-    return this.#parent;
+    if (!this.#alive) return null;
+    return this.lookup(this.core.parent(this.id)) ?? null;
   }
   /** The local transform is kept. Entities with a physics body cannot have a parent. */
   set parent(parent: Entity | null) {
     if (parent && !parent.alive) throw new Error("The parent entity has been destroyed");
     this.core.set_parent(this.id, parent?.id ?? 0);
-    if (this.#parent) this.#parent.#children.delete(this);
-    if (parent) parent.#children.add(this);
-    this.#parent = parent;
   }
 
   get children(): readonly Entity[] {
-    return [...this.#children];
+    if (!this.#alive) return [];
+    return Array.from(this.core.children(this.id), (id) => this.lookup(id)!);
   }
 
   /** The nearest descendant with this name, searching level by level. */
   find(name: string): Entity | undefined {
-    const queue = [...this.#children];
-    for (let i = 0; i < queue.length; i++) {
-      const entity = queue[i]!;
-      if (entity.name === name) return entity;
-      queue.push(...entity.#children);
-    }
-    return undefined;
+    if (!this.#alive) return undefined;
+    return this.lookup(this.core.find_entity(this.id, name));
   }
 
   // ----- physics -----------------------------------------------------------
@@ -377,16 +386,12 @@ export class Entity {
   /** Destroys this entity and all of its descendants. Safe to call twice. */
   destroy(): void {
     if (!this.#alive) return;
-    const removed = this.core.despawn(this.id);
-    if (this.#parent) this.#parent.#children.delete(this);
-    this.onDestroy(removed);
+    this.onDestroy(this.core.despawn(this.id));
   }
 
   /** @internal */
   markDestroyed(): void {
     this.#alive = false;
-    this.#children.clear();
-    this.#parent = null;
     this.collisionHandlers.clear();
     this.#animator = null;
   }

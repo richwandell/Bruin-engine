@@ -11,6 +11,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer, preview } from "vite";
+import { loadBruin } from "../sdk/dist/runtime.js";
+import { MeshBuilder } from "../sdk/dist/mesh-builder.js";
 import { fixtures } from "./fixtures.mjs";
 
 const demo = (name) => fileURLToPath(new URL(`../examples/${name}`, import.meta.url));
@@ -894,6 +896,336 @@ try {
     assert.equal(result.kept, 1);
     assert.equal(result.error, 0);
     assert.equal(result.otherError, 0);
+  });
+
+  await check("a character follows a navigation path around a building", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      engine.stop();
+      const made = [];
+      const spawn = (options) => {
+        const entity = engine.spawn(options);
+        made.push(entity);
+        return entity;
+      };
+      spawn({
+        position: [600, -0.5, 0],
+        body: { type: "static", shape: { type: "box", size: [40, 1, 40] } },
+      });
+      // An L shaped house between the start and the goal.
+      const walls = engine.createPrism({
+        points: [[-2, -8], [2, -8], [2, 4], [-6, 4], [-6, 1], [-2, 1]],
+        height: 3,
+      });
+      spawn({ position: [600, 0, 0], mesh: walls, collider: walls });
+      const nav = engine.createNavigation({
+        min: [580, -2, -20],
+        max: [620, 10, 20],
+        cellSize: 0.5,
+        radius: 0.6,
+        height: 1.6,
+        reachableFrom: [590, 0, 0],
+      });
+      const goal = [609, 0, -2];
+      const walker = spawn({ position: [591, 0.1, -2] });
+      const body = engine.createCharacter(walker, { radius: 0.4, height: 1.4 });
+      const straight = nav.canWalkStraight(walker.position, goal);
+      const first = nav.findPath(walker.position, goal);
+      const inside = nav.nearestPoint([600, 0, -3], 0.5);
+      let closest = Infinity;
+      let steps = 0;
+      for (; steps < 900; steps++) {
+        const at = walker.position;
+        closest = Math.hypot(at[0] - goal[0], at[2] - goal[2]);
+        if (closest < 0.4) break;
+        const next = nav.findPath(at, goal)?.[0];
+        if (!next) break;
+        const [dx, dz] = [next[0] - at[0], next[2] - at[2]];
+        const size = Math.hypot(dx, dz) || 1;
+        const speed = Math.min(6, size * 20);
+        body.velocity = [(dx / size) * speed, body.velocity[1], (dz / size) * speed];
+        engine.step(1 / 60);
+      }
+      const out = { straight, corners: first?.length, inside, closest, steps };
+      nav.destroy();
+      try {
+        nav.findPath([0, 0, 0], goal);
+      } catch (error) {
+        out.destroyed = error.message;
+      }
+      try {
+        engine.createNavigation({ min: [0, 0, 0], max: [0, 0, 0] });
+      } catch (error) {
+        out.refused = error.message;
+      }
+      try {
+        engine.createPrism({ points: [[0, 0], [1, 1]] });
+      } catch (error) {
+        out.outline = error.message;
+      }
+      for (const entity of made) entity.destroy();
+      walls.destroy();
+      return out;
+    });
+    const say = JSON.stringify(result);
+    assert.equal(result.straight, false, say);
+    assert.ok(result.corners >= 2, say);
+    assert.equal(result.inside, null, say);
+    assert.ok(result.closest < 0.4, say);
+    assert.match(result.destroyed, /destroyed/);
+    assert.match(result.refused, /min below max/);
+    assert.match(result.outline, /outline/);
+  });
+
+  await check("particles are drawn, fade, expire and project to the screen", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      engine.environment.setFog(null).setBackground("#000000");
+      engine.camera.setPerspective({ fov: 1 });
+      engine.camera.position = [700, 0, 10];
+      engine.camera.lookAt([700, 0, 0]);
+      const gl = engine.canvas.getContext("webgl2");
+      const middle = () => {
+        engine.render();
+        const pixel = new Uint8Array(4);
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+        gl.readPixels(w >> 1, h >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return [...pixel].slice(0, 3);
+      };
+      const out = { empty: middle() };
+      const specks = engine.createParticles({ capacity: 4, glow: 2 });
+      const burst = { position: [700, 0, 0], size: 3, color: "#ff0000", life: 1, opacity: 1 };
+      specks.emit({ ...burst, count: 10 });
+      out.count = specks.count;
+      out.full = middle();
+      engine.setPostProcessing({ bloom: { strength: 0.5, threshold: 0.2 } });
+      out.bloomed = middle();
+      engine.setPostProcessing(null);
+      specks.emit({ ...burst, color: "#00ff00", opacity: [0.5, 0], count: 4 });
+      out.mixed = middle();
+      engine.step(0.6);
+      out.alive = specks.count;
+      engine.step(0.6);
+      out.gone = specks.count;
+      out.after = middle();
+
+      const fire = engine.createParticles({ additive: true });
+      fire.emit({ ...burst, color: "#800000", opacity: 1 });
+      fire.emit({ ...burst, color: "#008000", opacity: 1 });
+      out.added = middle();
+      fire.clear();
+      out.cleared = fire.count;
+
+      const point = engine.camera.worldToScreen([702, 1, 0]);
+      const ray = engine.camera.screenRay(point.x, point.y);
+      const along = -ray.origin[2] / ray.direction[2];
+      out.back = [0, 1].map((i) => ray.origin[i] + ray.direction[i] * along);
+      out.behind = engine.camera.worldToScreen([700, 0, 20]);
+
+      specks.destroy();
+      fire.destroy();
+      try {
+        specks.emit(burst);
+      } catch (error) {
+        out.destroyed = error.message;
+      }
+      out.error = gl.getError();
+      engine.environment.setFog({ near: 30, far: 65 }).setBackground("#27324a");
+      return out;
+    });
+    const say = JSON.stringify(result);
+    assert.deepEqual(result.empty, [0, 0, 0], say);
+    assert.equal(result.count, 4, say);
+    assert.ok(result.full[0] > 200 && result.full[1] < 20, say);
+    assert.ok(result.bloomed[0] >= result.full[0], say);
+    assert.ok(result.mixed[1] > 40 && result.mixed[0] < result.full[0], say);
+    assert.equal(result.alive, 4, say);
+    assert.equal(result.gone, 0, say);
+    assert.deepEqual(result.after, [0, 0, 0], say);
+    assert.ok(result.added[0] > 60 && result.added[1] > 60, say);
+    assert.equal(result.cleared, 0, say);
+    assert.ok(Math.abs(result.back[0] - 702) < 0.01 && Math.abs(result.back[1] - 1) < 0.01, say);
+    assert.equal(result.behind, null, say);
+    assert.match(result.destroyed, /destroyed/);
+    assert.equal(result.error, 0, say);
+  });
+
+  await check("rays can report every solid they pass through", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      engine.stop();
+      const mesh = engine.createBox({ width: 2, height: 2, depth: 2 });
+      const near = engine.spawn({ position: [800, 0, 0], mesh, collider: mesh });
+      const far = engine.spawn({
+        position: [806, 0, 0],
+        body: { type: "static", shape: { type: "box", size: [2, 2, 2] } },
+      });
+      const cast = (options) => engine.raycastCollidersAll([795, 0, 0], [1, 0, 0], options);
+      const names = (hits) => hits.map((h) => (h.entity === near ? "near" : h.entity === far ? "far" : "?"));
+      const hits = cast();
+      const out = {
+        all: names(hits),
+        distances: hits.map((h) => Math.round(h.distance)),
+        limited: names(cast({ maxDistance: 6 })),
+        ignored: names(cast({ ignore: near })),
+      };
+      near.destroy();
+      far.destroy();
+      mesh.destroy();
+      return out;
+    });
+    assert.deepEqual(result, {
+      all: ["near", "far"],
+      distances: [4, 10],
+      limited: ["near"],
+      ignored: ["far"],
+    });
+  });
+
+  await check("a follow camera glides after its target and snaps to it", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      const follow = engine.createFollowCamera({ offset: [0, 8, 6], lead: 0.5, smoothing: 4 });
+      const round = (v) => v.map((x) => Math.round(x * 100) / 100);
+      follow.snap([10, 1, 20]);
+      const out = { snapped: round(engine.camera.position), forward: round(engine.camera.forward) };
+      follow.update(0.25, [20, 1, 20]);
+      out.partway = follow.focus[0];
+      for (let i = 0; i < 200; i++) follow.update(0.05, [20, 1, 20], [4, 0, 0]);
+      out.led = round(follow.focus);
+      follow.zoom = 2;
+      follow.update(0, [0, 0, 0]);
+      // Time standing still moves nothing but the zoom.
+      out.zoomed = round(engine.camera.position);
+      follow.shake(5);
+      follow.update(0.016, [20, 1, 20], [4, 0, 0]);
+      out.shaken = Math.hypot(...engine.camera.position.map((v, i) => v - out.zoomed[i]));
+      for (let i = 0; i < 200; i++) follow.update(0.05, [20, 1, 20], [4, 0, 0]);
+      out.settled = Math.hypot(...engine.camera.position.map((v, i) => v - out.zoomed[i]));
+      return out;
+    });
+    const say = JSON.stringify(result);
+    assert.deepEqual(result.snapped, [10, 9, 26], say);
+    assert.deepEqual(result.forward, [0, -0.8, -0.6], say);
+    assert.ok(result.partway > 15 && result.partway < 17.5, say);
+    assert.deepEqual(result.led, [22, 1, 20], say);
+    assert.deepEqual(result.zoomed, [22, 17, 32], say);
+    assert.ok(result.shaken > 0.01 && result.shaken < 5, say);
+    assert.ok(result.settled < 0.01, say);
+  });
+
+  await check("a mesh builder's shapes are drawn solid in their colors", async () => {
+    // Built here, then handed to the page as plain arrays.
+    await loadBruin();
+    const builder = new MeshBuilder();
+    builder.box([900, 0, 0], [4, 4, 1], "#ff0000").rod([906, -2, 0], [906, 2, 0], 1.5, 0x00ff00);
+    builder.blob([894, 0, 0], [2, 2, 2], [0, 0, 1], { lumps: 0 });
+    const result = await page.evaluate((data) => {
+      const { engine } = window.game;
+      const mesh = engine.createMesh(data);
+      const entity = engine.spawn({ mesh, material: engine.createMaterial({ unlit: true }) });
+      engine.environment.setFog(null).setBackground("#000000");
+      engine.camera.setOrthographic({ height: 20 });
+      engine.camera.position = [900, 0, 20];
+      engine.camera.lookAt([900, 0, 0]);
+      const at = (x) => {
+        engine.render();
+        const gl = engine.canvas.getContext("webgl2");
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+        const pixel = new Uint8Array(4);
+        gl.readPixels(w / 2 + (x * h) / 20, h >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return [...pixel];
+      };
+      const out = { box: at(0), rod: at(6), blob: at(-6), error: engine.canvas.getContext("webgl2").getError() };
+      entity.destroy();
+      mesh.destroy();
+      engine.camera.setPerspective({});
+      engine.environment.setFog({ near: 30, far: 65 }).setBackground("#27324a");
+      return out;
+    }, Object.fromEntries(["positions", "normals", "colors", "indices"].map((k) => [k, [...builder[k]]])));
+    assert.deepEqual(result.box, [255, 0, 0, 255]);
+    assert.deepEqual(result.rod, [0, 255, 0, 255]);
+    assert.ok(result.blob[2] > 150 && result.blob[0] === 0 && result.blob[3] === 255, `${result.blob}`);
+    assert.equal(result.error, 0);
+  });
+
+  await check("menu controls follow the keyboard and gamepad", async () => {
+    await page.evaluate(() => {
+      const { engine } = window.game;
+      const panel = document.createElement("div");
+      panel.id = "menu-test";
+      panel.style.cssText = "position:fixed;top:0;left:0";
+      panel.innerHTML = "<button>One</button><button>Two</button><button>Three</button><input>";
+      document.body.append(panel);
+      const state = { open: true, pressed: [], cancelled: 0 };
+      for (const button of panel.querySelectorAll("button")) {
+        button.addEventListener("click", () => state.pressed.push(button.textContent));
+      }
+      const menu = engine.createMenuControls({
+        items: () => (state.open ? panel.querySelectorAll("button") : []),
+        cancel: () => state.cancelled++,
+      });
+      menu.focusFirst();
+      window.menuTest = { menu, state, panel };
+    });
+    const focused = () => page.evaluate(() => document.activeElement?.textContent || null);
+    assert.equal(await focused(), "One");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(), "Two");
+    await page.keyboard.press("KeyW");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await focused(), "Three");
+    await page.keyboard.press("Enter");
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      const { menu, state, panel } = window.menuTest;
+      const real = navigator.getGamepads;
+      const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+      const pad = { id: "test", index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
+      navigator.getGamepads = () => [pad];
+      const frame = () => {
+        menu.update();
+        engine.input.endFrame();
+      };
+      const press = (index) => {
+        buttons[index] = { pressed: true, value: 1 };
+        frame();
+        buttons[index] = { pressed: false, value: 0 };
+        frame();
+      };
+      frame();
+      const out = {};
+      press(13);
+      out.wrapped = document.activeElement.textContent;
+      // A held stick moves once.
+      pad.axes[1] = 1;
+      frame();
+      frame();
+      out.flicked = document.activeElement.textContent;
+      pad.axes[1] = 0;
+      frame();
+      press(0);
+      press(1);
+      state.open = false;
+      press(0);
+      press(1);
+      out.pressed = state.pressed;
+      out.cancelled = state.cancelled;
+      menu.destroy();
+      state.open = true;
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowDown" }));
+      out.after = document.activeElement.textContent;
+      navigator.getGamepads = real;
+      panel.remove();
+      return out;
+    });
+    assert.deepEqual(result, {
+      wrapped: "One",
+      flicked: "Two",
+      pressed: ["Three", "Two"],
+      cancelled: 1,
+      after: "Two",
+    });
   });
 
   await check("gamepads report sticks, buttons, triggers and rumble", async () => {

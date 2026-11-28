@@ -9,7 +9,7 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `arena.rs` | Generational handle storage |
 | `geometry.rs` | Meshes, primitive generators, validation, skinned bounds |
 | `material.rs` | Material data and surface kind (standard, terrain, water) |
-| `camera.rs` | Projections, view matrices, screen rays |
+| `camera.rs` | Projections, view matrices, screen rays, follow camera |
 | `environment.rs` | Sun, shadow matrix, ambient, fog, sky, wind, point lights |
 | `model.rs` | glTF 2.0 import |
 | `animation.rs` | Clips, sampling, cross-fading animators |
@@ -17,13 +17,21 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `ik.rs` | Limb and aim constraints |
 | `physics.rs` | Rapier world: bodies, colliders, events, interpolation |
 | `character.rs` | Kinematic character controller |
+| `navigation.rs` | Walkable grid sampled from physics, A* and path smoothing |
+| `particles.rs` | Particle systems: emission, motion, draw order |
+| `instance.rs` | Placing copies of a loaded model in the scene |
+| `outline.rs` | 2D shape queries for laying out levels |
+| `mesh_builder.rs` | Colored solids merged into one mesh |
+| `input.rs` | Keyboard, mouse, gamepad and menu cursor state |
+| `clock.rs` | Frame timestamps into game time |
+| `math.rs` | Headings and the seeded random generator |
 | `raycast.rs` | Triangle accurate rays against visible meshes |
 | `bvh.rs` | Bounding volume hierarchy for stackless traversal |
 | `tracing.rs` | The ray traced scene as flat arrays, and which entities are in it |
 | `water.rs` | Gerstner waves |
 | `culling.rs` | Frustum tests |
 | `render_list.rs` | Culling, instancing batches, light selection, transparency order |
-| `color.rs` | sRGB and linear conversion |
+| `color.rs` | sRGB and linear conversion, hex colors |
 
 Tests are in `mod tests` at the bottom of each file, except `model/tests.rs`,
 `physics/tests.rs` and `tracing/tests.rs`.

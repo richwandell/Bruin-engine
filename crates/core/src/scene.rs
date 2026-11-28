@@ -3,11 +3,14 @@
 
 use crate::animation::{Animator, Clip};
 use crate::arena::Arena;
-use crate::camera::{look_rotation, Camera};
+use crate::camera::{look_rotation, Camera, Follow};
 use crate::environment::{Environment, PointLight};
 use crate::geometry::Geometry;
 use crate::ik::{Constraint, Override};
+use crate::instance::ModelAsset;
 use crate::material::Material;
+use crate::navigation::NavGrid;
+use crate::particles::ParticleSystem;
 use crate::physics::Physics;
 use crate::skin::{Skin, SkinBinding};
 use glam::{Mat4, Quat, Vec3};
@@ -106,6 +109,12 @@ pub struct Entity {
     pub cast_shadow: bool,
     pub light: Option<PointLight>,
     pub(crate) skin: Option<SkinBinding>,
+    /// For finding it again. Need not be unique.
+    pub name: String,
+    /// Whether a copy of a model hangs from it.
+    pub model_root: bool,
+    /// Counts up as entities are spawned.
+    serial: u64,
     world: Mat4,
     world_visible: bool,
 }
@@ -122,6 +131,9 @@ impl Default for Entity {
             cast_shadow: true,
             light: None,
             skin: None,
+            name: String::new(),
+            model_root: false,
+            serial: 0,
             world: Mat4::IDENTITY,
             world_visible: true,
         }
@@ -131,6 +143,11 @@ impl Default for Entity {
 impl Entity {
     pub fn parent(&self) -> Option<u32> {
         self.parent
+    }
+
+    /// In the order they were attached.
+    pub fn children(&self) -> &[u32] {
+        &self.children
     }
 
     /// World matrix as of the last [`Scene::update_world_transforms`].
@@ -154,6 +171,11 @@ pub struct Scene {
     pub animators: Arena<Animator>,
     pub constraints: Arena<Constraint>,
     pub physics: Physics,
+    pub navigations: Arena<NavGrid>,
+    pub particles: Arena<ParticleSystem>,
+    pub models: Arena<ModelAsset>,
+    pub follows: Arena<Follow>,
+    spawned: u64,
     /// Seconds simulated, which drives wind and waves.
     pub time: f64,
     /// Bone rotations that IK changed in the last solve.
@@ -179,7 +201,58 @@ impl Scene {
     }
 
     pub fn spawn(&mut self) -> u32 {
-        self.entities.insert(Entity::default())
+        self.spawned += 1;
+        self.entities.insert(Entity {
+            serial: self.spawned,
+            ..Entity::default()
+        })
+    }
+
+    /// With `within`, the nearest descendant of that entity with this name,
+    /// searching level by level. Without it, the earliest spawned entity of all
+    /// with the name.
+    pub fn find(&self, within: Option<u32>, name: &str) -> Option<u32> {
+        let Some(root) = within else {
+            return self
+                .entities
+                .iter()
+                .filter(|(_, e)| e.name == name)
+                .min_by_key(|(_, e)| e.serial)
+                .map(|(id, _)| id);
+        };
+        let mut queue = self.entities.get(root)?.children.clone();
+        let mut next = 0;
+        while let Some(&id) = queue.get(next) {
+            let entity = self.entities.get(id)?;
+            if entity.name == name {
+                return Some(id);
+            }
+            queue.extend_from_slice(&entity.children);
+            next += 1;
+        }
+        None
+    }
+
+    /// The model instance an entity belongs to: itself or its nearest ancestor
+    /// that is the root of one.
+    pub fn model_root_of(&self, id: u32) -> Option<u32> {
+        let mut next = Some(id);
+        while let Some(current) = next {
+            let entity = self.entities.get(current)?;
+            if entity.model_root {
+                return Some(current);
+            }
+            next = entity.parent;
+        }
+        None
+    }
+
+    pub fn update_particles(&mut self, dt: f32) {
+        for id in self.particles.handles() {
+            if let Some(system) = self.particles.get_mut(id) {
+                system.update(dt);
+            }
+        }
     }
 
     /// Removes an entity and all of its descendants, returning their ids.
@@ -396,6 +469,30 @@ mod tests {
         let p = child.world().transform_point3(Vec3::ZERO);
         assert!(p.abs_diff_eq(Vec3::new(8.0, 0.0, 0.0), 1e-5), "{p}");
         assert!(!child.world_visible());
+    }
+
+    #[test]
+    fn names_are_found_nearest_first_or_earliest_spawned() {
+        let mut scene = Scene::new();
+        let named = |scene: &mut Scene, name: &str, parent| {
+            let id = scene.spawn();
+            scene.entity_mut(id).unwrap().name = name.into();
+            scene.set_parent(id, parent).unwrap();
+            id
+        };
+        let spare = named(&mut scene, "spare", None);
+        let root = named(&mut scene, "wheel", None);
+        let arm = named(&mut scene, "arm", Some(root));
+        let deep = named(&mut scene, "wheel", Some(arm));
+        let near = named(&mut scene, "wheel", Some(root));
+        assert_eq!(scene.find(Some(root), "wheel"), Some(near));
+        assert_eq!(scene.find(Some(arm), "wheel"), Some(deep));
+        assert_eq!(scene.find(Some(near), "wheel"), None);
+        // A later entity in a reused slot does not count as earlier.
+        scene.despawn(spare).unwrap();
+        named(&mut scene, "wheel", None);
+        assert_eq!(scene.find(None, "wheel"), Some(root));
+        assert_eq!(scene.find(None, "missing"), None);
     }
 
     #[test]

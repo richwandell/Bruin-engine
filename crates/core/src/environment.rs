@@ -1,5 +1,5 @@
 use crate::camera::{look_rotation, orthographic, Camera};
-use crate::color::linear_from_srgb;
+use crate::color::{from_hex, linear_from_srgb};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +35,8 @@ pub struct Ambient {
 /// mapping, so that it can match the background exactly.
 #[derive(Clone, Copy, Debug)]
 pub struct Fog {
-    pub color: Vec3,
+    /// `None` matches the sky's horizon, or else the background.
+    pub color: Option<Vec3>,
     pub near: f32,
     pub far: f32,
 }
@@ -43,7 +44,7 @@ pub struct Fog {
 /// Moves foliage, water waves and clouds.
 #[derive(Clone, Copy, Debug)]
 pub struct Wind {
-    /// Unit direction over the ground, as world `(x, z)`.
+    /// The way it blows over the ground, as world `(x, z)`, of any length.
     pub direction: Vec2,
     /// 0 is calm, 1 a good breeze.
     pub strength: f32,
@@ -56,6 +57,17 @@ pub struct Sky {
     pub horizon: Vec3,
     /// `0..=1`
     pub clouds: f32,
+}
+
+impl Default for Sky {
+    fn default() -> Self {
+        let srgb = |hex| Vec3::from_array(from_hex(hex).map(|c| c as f32));
+        Self {
+            top: srgb(0x3f7fd9),
+            horizon: srgb(0xbfe3f5),
+            clouds: 0.5,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,7 +87,7 @@ pub struct Environment {
 impl Default for Environment {
     fn default() -> Self {
         Self {
-            background: Vec3::new(0.08, 0.09, 0.12),
+            background: Vec3::new(20.0, 23.0, 31.0) / 255.0,
             sun: Sun {
                 direction: Vec3::new(-0.4, -1.0, -0.3).normalize(),
                 color: Vec3::ONE,
@@ -84,8 +96,9 @@ impl Default for Environment {
                 shadow_extent: 25.0,
             },
             ambient: Ambient {
-                sky: linear_from_srgb(0.75, 0.82, 0.95),
-                ground: linear_from_srgb(0.35, 0.3, 0.25),
+                // #bfd1f2 and #594d40
+                sky: linear_from_srgb(191.0 / 255.0, 209.0 / 255.0, 242.0 / 255.0),
+                ground: linear_from_srgb(89.0 / 255.0, 77.0 / 255.0, 64.0 / 255.0),
                 intensity: 0.5,
             },
             fog: None,
@@ -96,6 +109,22 @@ impl Default for Environment {
             },
             interactor: Vec4::ZERO,
         }
+    }
+}
+
+impl Wind {
+    /// The way it blows, as a unit vector.
+    pub fn heading(&self) -> Vec2 {
+        self.direction.try_normalize().unwrap_or(Vec2::X)
+    }
+}
+
+impl Environment {
+    /// The color the fog actually has, in sRGB.
+    pub fn fog_color(&self) -> Vec3 {
+        let own = self.fog.and_then(|f| f.color);
+        own.or(self.sky.map(|s| s.horizon))
+            .unwrap_or(self.background)
     }
 }
 
@@ -118,5 +147,37 @@ impl Sun {
         let eye = center - direction * extent * 2.0;
         let view = Mat4::from_rotation_translation(rotation, eye).inverse();
         orthographic(-extent, extent, -extent, extent, 0.0, extent * 4.0) * view
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uncolored_fog_follows_the_horizon_then_the_background() {
+        let mut env = Environment {
+            background: Vec3::X,
+            fog: Some(Fog {
+                color: None,
+                near: 1.0,
+                far: 2.0,
+            }),
+            ..Environment::default()
+        };
+        assert_eq!(env.fog_color(), Vec3::X);
+        env.sky = Some(Sky::default());
+        assert_eq!(env.fog_color(), Sky::default().horizon);
+        env.fog.as_mut().unwrap().color = Some(Vec3::Z);
+        assert_eq!(env.fog_color(), Vec3::Z);
+    }
+
+    #[test]
+    fn wind_has_a_unit_heading() {
+        let mut wind = Environment::default().wind;
+        wind.direction = Vec2::new(3.0, 4.0);
+        assert!(wind.heading().abs_diff_eq(Vec2::new(0.6, 0.8), 1e-6));
+        wind.direction = Vec2::ZERO;
+        assert_eq!(wind.heading(), Vec2::X);
     }
 }

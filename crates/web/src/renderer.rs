@@ -9,6 +9,7 @@ use bruin_core::camera::Projection;
 use bruin_core::geometry::Geometry;
 use bruin_core::glam::{Mat4, Vec3};
 use bruin_core::material::{Material, Surface, TextureSlot};
+use bruin_core::particles::FLOATS_PER_PARTICLE;
 use bruin_core::render_list::{Batch, RenderList, FLOATS_PER_INSTANCE, MAX_POINT_LIGHTS};
 use bruin_core::scene::Scene;
 use bruin_core::water::{self, WAVE_COUNT};
@@ -120,6 +121,11 @@ uniforms!(pub(crate) Uniforms {
     deep,
     foam,
     bloom_threshold,
+    // particles
+    camera_right,
+    camera_up,
+    glow,
+    additive,
 });
 
 struct Program {
@@ -209,6 +215,9 @@ struct Resources {
     water: Program,
     sky: Program,
     shadow: Program,
+    particle: Program,
+    particle_array: WebGlVertexArrayObject,
+    particle_buffer: WebGlBuffer,
     shadow_texture: WebGlTexture,
     shadow_framebuffer: WebGlFramebuffer,
     white_texture: WebGlTexture,
@@ -254,6 +263,38 @@ impl Resources {
             vertex_shader!("noise.glsl", "common.vert.glsl", "shadow.vert"),
             fragment_shader!("shadow.frag"),
         )?;
+
+        let particle = Program::new(
+            gl,
+            vertex_shader!("particle.vert"),
+            fragment_shader!(
+                "noise.glsl",
+                "tracing.glsl",
+                "lighting.glsl",
+                "particle.frag"
+            ),
+        )?;
+        // Each instance is a position and size, then a color.
+        let particle_array = gl
+            .create_vertex_array()
+            .ok_or("could not create vertex array")?;
+        let particle_buffer = gl.create_buffer().ok_or("could not create buffer")?;
+        gl.bind_vertex_array(Some(&particle_array));
+        gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&particle_buffer));
+        let stride = (FLOATS_PER_PARTICLE * 4) as i32;
+        for attribute in 0..2 {
+            gl.enable_vertex_attrib_array(attribute);
+            gl.vertex_attrib_pointer_with_i32(
+                attribute,
+                4,
+                Gl::FLOAT,
+                false,
+                stride,
+                attribute as i32 * 16,
+            );
+            gl.vertex_attrib_divisor(attribute, 1);
+        }
+        gl.bind_vertex_array(None);
 
         let shadow_texture = gl.create_texture().ok_or("could not create texture")?;
         gl.active_texture(Gl::TEXTURE0 + SHADOW_UNIT);
@@ -319,6 +360,9 @@ impl Resources {
             water,
             sky,
             shadow,
+            particle,
+            particle_array,
+            particle_buffer,
             shadow_texture,
             shadow_framebuffer,
             white_texture,
@@ -524,8 +568,8 @@ impl Frame<'_> {
         let wind = env.wind;
         gl.uniform4f(
             u.wind.as_ref(),
-            wind.direction.x,
-            wind.direction.y,
+            wind.heading().x,
+            wind.heading().y,
             wind.strength,
             time,
         );
@@ -574,7 +618,7 @@ impl Frame<'_> {
 
         gl.uniform1i(u.fog.as_ref(), env.fog.is_some() as i32);
         if let Some(fog) = env.fog {
-            uniform_vec3(gl, &u.fog_color, fog.color);
+            uniform_vec3(gl, &u.fog_color, env.fog_color());
             gl.uniform2f(u.fog_range.as_ref(), fog.near, fog.far.max(fog.near + 1e-3));
         }
 
@@ -913,9 +957,56 @@ impl Renderer {
         for batch in &frame.list.transparent {
             self.draw_batch(frame, batch, &mut prepared, &mut stats);
         }
+        self.draw_particles(frame, &mut stats);
         gl.depth_mask(true);
         gl.disable(Gl::BLEND);
         self.stats = stats;
+    }
+
+    /// Draws over everything else, tested against depth but not writing it.
+    /// Expects blending to be on.
+    fn draw_particles(&self, frame: Frame, stats: &mut Stats) {
+        let gl = &self.gl;
+        let camera = &frame.scene.camera;
+        let program = &self.resources.particle;
+        let u = &program.u;
+        let mut instances = Vec::new();
+        let mut ready = false;
+        for (_, system) in frame.scene.particles.iter() {
+            if system.is_empty() {
+                continue;
+            }
+            instances.clear();
+            system.instances(camera.forward(), &mut instances);
+            if !ready {
+                ready = true;
+                gl.use_program(Some(&program.program));
+                frame.set_uniforms(gl, u);
+                uniform_vec3(gl, &u.camera_right, camera.rotation * Vec3::X);
+                uniform_vec3(gl, &u.camera_up, camera.rotation * Vec3::Y);
+                gl.disable(Gl::CULL_FACE);
+                gl.bind_vertex_array(Some(&self.resources.particle_array));
+                gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.resources.particle_buffer));
+            }
+            gl.buffer_data_with_u8_array(
+                Gl::ARRAY_BUFFER,
+                bytemuck::cast_slice(&instances),
+                Gl::DYNAMIC_DRAW,
+            );
+            let settings = &system.settings;
+            let into = if settings.additive {
+                Gl::ONE
+            } else {
+                Gl::ONE_MINUS_SRC_ALPHA
+            };
+            gl.blend_func(Gl::SRC_ALPHA, into);
+            gl.uniform1i(u.additive.as_ref(), settings.additive as i32);
+            gl.uniform1f(u.glow.as_ref(), settings.glow);
+            gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, system.len() as i32);
+            stats.draw_calls += 1;
+            stats.triangles += system.len() as u32 * 2;
+        }
+        gl.bind_vertex_array(None);
     }
 
     /// Fills the pixels that nothing has been drawn on.

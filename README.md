@@ -220,6 +220,67 @@ engine.environment.setInteractor(player.position, 1); // grass parts around this
 Pass data in vertex colors with `createMesh({ colorSpace: "linear", … })`.
 Acorn Island, a game kept in its own folder beside the engine, uses all of this.
 
+### Buildings, pathfinding and particles
+
+`createPrism` pulls a shape drawn on the ground up into a solid, for buildings,
+platforms and walls. A navigation grid, sampled from the level's colliders and
+static bodies, finds ways around them.
+
+```ts
+const house = engine.createPrism({ points: [[0, 0], [8, 0], [8, 5], [0, 5]], height: 4 });
+engine.spawn({ mesh: house, collider: house });
+
+const nav = engine.createNavigation({
+  min: [-40, -2, -40],
+  max: [40, 10, 40], // below any roof that should not count as ground
+  radius: 0.5,
+  reachableFrom: player.position,
+});
+const next = nav.findPath(bear.position, player.position)?.[0]; // steer toward it
+```
+
+Particles are soft round specks that the engine moves, fades and draws in one
+call.
+
+```ts
+const spray = engine.createParticles({ capacity: 600, drag: 2, glow: 0.4 });
+spray.emit({
+  position: nozzle,
+  velocity: [0, 0, 8],
+  spread: 2,
+  count: 12,
+  life: [0.3, 0.6],
+  size: [0.2, 1],
+  color: "#ffb347",
+});
+const label = engine.camera.worldToScreen(player.position); // for HTML over the view
+```
+
+### Scenery, camera and menus
+
+`MeshBuilder` merges many colored solids into one mesh. A follow camera and menu
+controls cover what most games need around the action.
+
+```ts
+const tree = new MeshBuilder();
+tree.rod([0, 0, 0], [0, 2, 0], [0.3, 0.2], 0x5a3d2a);
+tree.blob([0, 3, 0], [1.5, 1.3, 1.5], "#c8361f");
+engine.spawn({ mesh: engine.createMesh(tree) });
+
+const follow = engine.createFollowCamera({ offset: [0, 14, 11], lead: 0.3 });
+const menu = engine.createMenuControls({ items: () => document.querySelectorAll(".menu button") });
+
+engine.run(({ dt }) => {
+  follow.update(dt, player.position, player.velocity);
+  menu.update(); // gamepad; the keyboard is already handled
+});
+```
+
+Flat shape questions for laying out levels, such as `insidePolygon` and
+`distanceToLines`, are in `bruin-engine/geometry`, and heading and seeded random
+helpers in `bruin-engine/math`. Neither needs an engine, so they also work in
+Node after `await loadBruin()`.
+
 ## Bloom and color
 
 ```ts
@@ -263,9 +324,12 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | Object | What it does |
 | --- | --- |
 | `Engine` | `create`, `run`, `stop`, `step`, `render`, `destroy`, `stats` |
+| helpers | `MeshBuilder`, `createFollowCamera`, `createMenuControls`; `bruin-engine/math`, `bruin-engine/geometry` |
+| navigation | `createNavigation`; `findPath`, `nearestPoint`, `canWalkStraight`, `destroy` |
+| particles | `createParticles`; `emit`, `count`, `clear`, `destroy` |
 | screen effects | `engine.setPostProcessing`, `engine.postProcessing` |
 | ray tracing | `engine.setRayTracing`, `engine.rayTracing` |
-| meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createMesh` (custom vertices) |
+| meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createPrism`, `createMesh` (custom vertices) |
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
 | textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
 | models | `loadModel`, `model.instantiate`, `model.animations`, `model.bounds`, `model.destroy` |
@@ -274,8 +338,8 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | `Entity` | `spawn`, `find`, `position`, `rotation`, `scale`, `setEuler`, `rotate`, `lookAt`, `parent`, `mesh`, `material`, `visible`, `castShadow`, `setLight`, `destroy` |
 | physics | `engine.gravity`, `entity.addBody` (sphere, box, capsule, cylinder, convex hull, mesh), `velocity`, `angularVelocity`, `applyImpulse`, `applyTorqueImpulse`, `onCollision` |
 | characters | `entity.setCollider`, `engine.createCharacter`, `raycastColliders`; `velocity`, `grounded`, `ground`, `gravityScale` |
-| queries | `engine.raycast`, `engine.pick`, `engine.find` |
-| `engine.camera` | `position`, `lookAt`, `setEuler`, `setPerspective`, `setOrthographic`, `screenRay` |
+| queries | `engine.raycast`, `engine.raycastCollidersAll`, `engine.pick`, `engine.find` |
+| `engine.camera` | `position`, `lookAt`, `setEuler`, `setPerspective`, `setOrthographic`, `screenRay`, `worldToScreen` |
 | `engine.environment` | `setBackground`, `setSky`, `setSun`, `setAmbient`, `setFog`, `setWind`, `setInteractor` |
 | `engine.input` | `isDown`, `wasPressed`, `axis`, mouse buttons, `mouse`, `mouseDelta`, `wheelDelta`, pointer lock |
 | `engine.input.gamepad` | `connected`, `isDown`, `wasPressed`, `leftStick`, `rightStick`, triggers, `deadZone`, `rumble` |
@@ -293,7 +357,7 @@ Two things worth knowing:
 
 | Path | Contents |
 | --- | --- |
-| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import, animation, skinning, IK, physics and characters (on Rapier), water waves, raycasting, culling, draw batching, ray tracing hierarchies |
+| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/web` | WebGL2 renderer, shaders and wasm bindings |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
@@ -303,10 +367,11 @@ Two things worth knowing:
 
 ## How it works
 
-Rust owns all engine state. TypeScript holds thin objects that refer to it by
+Rust owns all engine state and behavior, including input, model instances and
+the helpers above. TypeScript holds thin objects that refer to it by
 generational integer handles, so a stale reference throws rather than silently
-touching something else. Only numbers and typed arrays cross the wasm boundary
-during a frame.
+touching something else, and does what only a browser can: events, fetching,
+decoding images and driving frames.
 
 Physics is [Rapier](https://rapier.rs). Each frame runs your `update`, then
 animation, physics and characters at a fixed 120 Hz (rendering interpolates
@@ -321,7 +386,8 @@ model, and draws transparent objects back to front.
 ```sh
 npm run test:rust      # engine logic, runs natively
 npm run test:browser   # builds, then drives the demos in headless Google Chrome
-npm test               # both
+npm run test:sdk       # the helpers that need no engine, in Node
+npm test               # all of them
 ```
 
 ## Current limitations
@@ -339,8 +405,11 @@ npm test               # both
 - Characters block each other but do not push, and their feet are not placed on
   slopes.
 - Water reflects the sky only, not the scenery.
-- No audio, particles or environment maps. Without environment maps, metals look
-  flatter than in model viewers.
+- No audio or environment maps. Without environment maps, metals look flatter
+  than in model viewers.
+- Particles are untextured discs, unlit and without collisions.
+- Navigation is one flat layer, sampled when built: it does not cover ground
+  under a bridge or roof, or follow moving obstacles.
 - Post-processing is bloom and color grading only: no ambient occlusion, depth of
   field or motion blur. Fog and transparency still blend as they do without it.
 

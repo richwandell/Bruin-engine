@@ -1,6 +1,14 @@
 import type { Engine as Core } from "../wasm/bruin_wasm.js";
 import type { Vec3 } from "./math.js";
 
+export interface ScreenPoint {
+  /** CSS pixels from the canvas's top left. May lie outside it. */
+  x: number;
+  y: number;
+  /** Distance in front of the camera. */
+  depth: number;
+}
+
 export interface Ray {
   origin: Vec3;
   direction: Vec3;
@@ -49,6 +57,20 @@ export class Camera {
   setOrthographic({ height = 10, near = 0.1, far = 1000 } = {}): this {
     this.core.set_orthographic(height, near, far);
     return this;
+  }
+
+  /**
+   * Where a world point appears, for placing HTML over it. `null` if it is
+   * behind the camera.
+   */
+  worldToScreen([x, y, z]: Readonly<Vec3>): ScreenPoint | null {
+    const p = this.core.camera_project(x, y, z);
+    if (p.length === 0) return null;
+    return {
+      x: ((p[0]! + 1) / 2) * (this.canvas.clientWidth || 1),
+      y: ((1 - p[1]!) / 2) * (this.canvas.clientHeight || 1),
+      depth: p[2]!,
+    };
   }
 
   /** World space ray under a point given in CSS pixels from the canvas's top left. */

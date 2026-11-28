@@ -1,5 +1,25 @@
 use glam::Vec3;
 
+/// sRGB components of `0xrrggbb`.
+pub fn from_hex(color: u32) -> [f64; 3] {
+    [16, 8, 0].map(|shift| f64::from((color >> shift) & 255) / 255.0)
+}
+
+/// sRGB components of `"#rrggbb"` or `"#rgb"`.
+pub fn parse_hex(text: &str) -> Option<[f64; 3]> {
+    let digits = text.strip_prefix('#')?;
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    match digits.len() {
+        6 => Some(from_hex(value)),
+        // Each digit stands for two.
+        3 => Some([8, 4, 0].map(|shift| f64::from(((value >> shift) & 15) * 17) / 255.0)),
+        _ => None,
+    }
+}
+
 /// Converts one sRGB channel to linear light.
 pub fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
@@ -22,4 +42,21 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 /// computed in linear space.
 pub fn linear_from_srgb(r: f32, g: f32, b: f32) -> Vec3 {
     Vec3::new(srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_colors_are_read() {
+        assert_eq!(parse_hex("#ff8000"), Some([1.0, 128.0 / 255.0, 0.0]));
+        assert_eq!(parse_hex("#FfF"), Some([1.0; 3]));
+        assert_eq!(parse_hex("#3a7"), Some(from_hex(0x33aa77)));
+        for bad in [
+            "red", "ff8000", "#ff80", "#gg0000", "#+f8000", "#", "#ff80001",
+        ] {
+            assert_eq!(parse_hex(bad), None, "{bad}");
+        }
+    }
 }

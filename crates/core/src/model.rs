@@ -105,7 +105,7 @@ pub struct PrimitiveDescription {
     pub material: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeDescription {
     pub name: String,
@@ -234,6 +234,29 @@ pub fn buffer_uris(file: &[u8]) -> Result<Vec<String>> {
             gltf::buffer::Source::Bin => None,
         })
         .collect())
+}
+
+/// Whether a file's reference to another may be followed. Models may only use
+/// `data:` URIs and paths relative to themselves, never other hosts or schemes.
+pub fn check_uri(uri: &str) -> Result<()> {
+    let data = uri
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"));
+    let scheme = uri.split_once(':').is_some_and(|(s, _)| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    });
+    let mut start = uri.chars();
+    let slash = |c: Option<char>| matches!(c, Some('/' | '\\'));
+    // Two leading slashes name another host.
+    let host = slash(start.next()) && slash(start.next());
+    if data || !(scheme || host) {
+        return Ok(());
+    }
+    Err(error(format!(
+        "it refers to \"{uri}\"; only relative and data: URIs are loaded"
+    )))
 }
 
 /// The bytes behind a document's buffers, with bounds checked access.

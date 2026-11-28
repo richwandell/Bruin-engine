@@ -1,4 +1,8 @@
-import init, { Engine as Core, type InitInput, type ModelData } from "../wasm/bruin_wasm.js";
+import { FollowCamera, type FollowCameraOptions } from "./follow-camera.js";
+import { MenuControls, type MenuOptions } from "./menu.js";
+import { Navigation, type NavigationOptions } from "./navigation.js";
+import { Particles, type ParticleOptions } from "./particles.js";
+import { Engine as Core, type InitInput, type ModelData } from "../wasm/bruin_wasm.js";
 import { Animator } from "./animation.js";
 import { Camera } from "./camera.js";
 import { CharacterController, type CharacterOptions } from "./controller.js";
@@ -7,7 +11,8 @@ import { Environment } from "./environment.js";
 import { AimIK, LimbIK, type AimIKOptions, type LimbIKOptions } from "./ik.js";
 import { Input } from "./input.js";
 import type { Vec3 } from "./math.js";
-import { loadModel, type LoadModelOptions, type Model, type ModelSource } from "./model.js";
+import { loadModel, type LoadModelOptions, type Model, type ModelSource, type Resources } from "./model.js";
+import { MeshBuilder } from "./mesh-builder.js";
 import {
   Clip,
   Material,
@@ -18,6 +23,7 @@ import {
   type MaterialOptions,
   type TextureOptions,
 } from "./resources.js";
+import { loadBruin } from "./runtime.js";
 
 export interface EngineOptions {
   /** Default true. */
@@ -118,14 +124,27 @@ export interface MeshData {
   indices?: ArrayLike<number>;
 }
 
+export interface PrismData {
+  /** Corners as `[x, z]`, in either direction round. Sides must not cross. */
+  points: readonly (readonly [number, number])[];
+  /** From y = 0 up. Default 1. */
+  height?: number;
+  /**
+   * Whether the last corner joins the first, enclosing a shape. An open outline
+   * makes a thin wall, which needs a `doubleSided` material to be seen from both
+   * sides. Default true.
+   */
+  closed?: boolean;
+  /** Give a closed shape a top and bottom. Default true. */
+  caps?: boolean;
+}
+
 export interface PixelData {
   width: number;
   height: number;
   /** RGBA bytes, top row first. `ImageData` works as is. */
   data: Uint8Array | Uint8ClampedArray;
 }
-
-let wasmReady: Promise<unknown> | undefined;
 
 export class Engine {
   readonly camera: Camera;
@@ -149,13 +168,7 @@ export class Engine {
 
   /** Loads the wasm module and creates an engine drawing into `canvas`. */
   static async create(canvas: HTMLCanvasElement, options: EngineOptions = {}): Promise<Engine> {
-    wasmReady ??= init(
-      options.wasmUrl === undefined ? undefined : { module_or_path: options.wasmUrl },
-    ).catch((error: unknown) => {
-      wasmReady = undefined;
-      throw error;
-    });
-    await wasmReady;
+    await loadBruin(options.wasmUrl);
     return new Engine(canvas, options);
   }
 
@@ -166,7 +179,7 @@ export class Engine {
     this.#core = new Core(canvas, options.antialias ?? true);
     this.camera = new Camera(this.#core, canvas);
     this.environment = new Environment(this.#core);
-    this.input = new Input(canvas);
+    this.input = new Input(canvas, this.#core);
 
     const { signal } = this.#abort;
     canvas.addEventListener(
@@ -228,15 +241,29 @@ export class Engine {
     return this.#mesh(this.#core.create_torus(radius, tube, segments, tubeSegments));
   }
 
-  /** Custom geometry. */
-  createMesh({
-    positions,
-    normals = [],
-    uvs = [],
-    colors = [],
-    colorSpace = "srgb",
-    indices = [],
-  }: MeshData): Mesh {
+  /**
+   * A shape drawn on the ground and pulled up to a height, such as a building,
+   * a platform or a fence.
+   */
+  createPrism({ points, height = 1, closed = true, caps = true }: PrismData): Mesh {
+    return this.#mesh(
+      this.#core.create_prism(Float32Array.from(points.flat()), height, closed, caps),
+    );
+  }
+
+  /** Custom geometry, from arrays or from what a `MeshBuilder` has gathered. */
+  createMesh(data: MeshData | MeshBuilder): Mesh {
+    if (data instanceof MeshBuilder) {
+      return this.#mesh(this.#core.create_built_mesh(data.core));
+    }
+    const {
+      positions,
+      normals = [],
+      uvs = [],
+      colors = [],
+      colorSpace = "srgb",
+      indices = [],
+    } = data;
     // Uint32Array.from would silently wrap negative or fractional indices.
     for (let i = 0; i < indices.length; i++) {
       const index = indices[i]!;
@@ -269,21 +296,41 @@ export class Engine {
     return new Clip(this.#core, this.#core.create_model_clip(model, index), name);
   }
 
-  /** @internal */
-  bindSkin(entity: Entity, skin: Skin, joints: Entity[]): void {
-    this.#core.set_skin(entity.id, skin.id, Uint32Array.from(joints, (joint) => joint.id));
+  /** @internal Tells the core how a model's parts fit together. */
+  createModelAsset(model: ModelData, { meshes, skins, clips }: Resources): number {
+    const ids = (list: { id: number }[]) => Uint32Array.from(list, (item) => item.id);
+    return this.#core.create_model_asset(model, ids(meshes), ids(skins), ids(clips));
   }
 
   /** @internal */
-  createAnimator(root: Entity, targets: Entity[], clips: Clip[]): void {
-    const id = this.#core.create_animator(
-      root.id,
-      Uint32Array.from(targets, (target) => target.id),
-      Uint32Array.from(clips, (clip) => clip.id),
-    );
-    const animator = new Animator(this.#core, id, clips);
-    this.#animators.set(id, animator);
-    root.attachAnimator(animator);
+  setModelMaterials(asset: number, materials: Material[]): void {
+    this.#core.set_model_materials(asset, Uint32Array.from(materials, (m) => m.id));
+  }
+
+  /** @internal */
+  destroyModelAsset(asset: number): void {
+    if (!this.#destroyed) this.#core.destroy_model_asset(asset);
+  }
+
+  /** @internal Has the core place a copy of a model under `root`, and wraps what it made. */
+  fillInstance(root: Entity, asset: number, resources: Resources, castShadow: boolean): void {
+    const made = this.#core.instantiate_model(asset, root.id, castShadow);
+    const meshes = new Map(resources.meshes.map((mesh) => [mesh.id, mesh]));
+    const materials = new Map(resources.materials.map((material) => [material.id, material]));
+    for (let i = 1; i < made.length; i += 3) {
+      const entity = this.#wrap(made[i]!);
+      entity.adopt(
+        meshes.get(made[i + 1]!) ?? null,
+        materials.get(made[i + 2]!) ?? null,
+        castShadow,
+      );
+    }
+    const animator = made[0]!;
+    if (animator) {
+      const instance = new Animator(this.#core, animator, resources.clips);
+      this.#animators.set(animator, instance);
+      root.attachAnimator(instance);
+    }
   }
 
   #mesh(id: number): Mesh {
@@ -362,11 +409,13 @@ export class Engine {
 
   /** Turns a bone toward a target, for example a head to look at something. */
   createAimIK(bone: Entity, options: AimIKOptions = {}): AimIK {
-    let model: Entity | null = bone;
-    while (model && !model.isModelRoot) model = model.parent;
-    const reference = options.relativeTo === undefined ? (model ?? bone) : options.relativeTo;
-    const [x, y, z] = options.forward ?? (model ? [0, 0, 1] : [0, 0, -1]);
-    const id = this.#core.create_aim_ik(bone.id, reference?.id ?? 0, x!, y!, z!);
+    const { relativeTo, forward } = options;
+    const id = this.#core.create_aim_ik(
+      bone.id,
+      relativeTo !== undefined,
+      relativeTo?.id ?? 0,
+      Float32Array.from(forward ?? []),
+    );
     try {
       const ik = new AimIK(this.#core, id, options);
       if (options.maxAngle !== undefined) ik.maxAngle = options.maxAngle;
@@ -380,9 +429,7 @@ export class Engine {
   // ----- entities ----------------------------------------------------------
 
   spawn(options: EntityOptions = {}): Entity {
-    const id = this.#core.spawn();
-    const entity = new Entity(this.#core, (ids) => this.#forget(ids), id);
-    this.#entities.set(id, entity);
+    const entity = this.#wrap(this.#core.spawn());
     try {
       const { name, parent, mesh, material, position, rotation, euler, scale } = options;
       if (name !== undefined) entity.name = name;
@@ -405,17 +452,27 @@ export class Engine {
     return entity;
   }
 
+  /** The object for an entity that the core has made. */
+  #wrap(id: number): Entity {
+    const entity = new Entity(
+      this.#core,
+      (ids) => this.#forget(ids),
+      (other) => this.#entities.get(other),
+      id,
+    );
+    this.#entities.set(id, entity);
+    return entity;
+  }
+
   /** All live entities. */
   get entities(): IterableIterator<Entity> {
     return this.#entities.values();
   }
 
-  /** The first live entity with this name. */
+  /** The earliest spawned live entity with this name. */
   find(name: string): Entity | undefined {
-    for (const entity of this.#entities.values()) {
-      if (entity.name === name) return entity;
-    }
-    return undefined;
+    if (this.#destroyed) return undefined;
+    return this.#entities.get(this.#core.find_entity(0, name));
   }
 
   #forget(ids: Uint32Array): void {
@@ -488,6 +545,26 @@ export class Engine {
     return this.#hit(r);
   }
 
+  /**
+   * Every solid thing a ray passes through, nearest first, once each: what
+   * `raycastColliders` would find if nothing stopped the ray.
+   */
+  raycastCollidersAll(
+    origin: Readonly<Vec3>,
+    direction: Readonly<Vec3>,
+    { maxDistance = Infinity, ignore }: RaycastOptions = {},
+  ): RaycastHit[] {
+    const flat = this.#core.raycast_colliders_all(
+      ...(origin as Vec3),
+      ...(direction as Vec3),
+      maxDistance,
+      ignore?.alive ? ignore.id : 0,
+    );
+    const hits: RaycastHit[] = [];
+    for (let i = 0; i < flat.length; i += 8) hits.push(this.#hit(flat.subarray(i, i + 8))!);
+    return hits;
+  }
+
   /** Controls an entity without a parent as a walking, jumping character. */
   createCharacter(entity: Entity, options: CharacterOptions = {}): CharacterController {
     const { radius = 0.4, height = 1.6, maxSlope = (50 * Math.PI) / 180 } = options;
@@ -512,6 +589,33 @@ export class Engine {
   pick(x: number, y: number, options?: RaycastOptions): RaycastHit | null {
     const ray = this.camera.screenRay(x, y);
     return this.raycast(ray.origin, ray.direction, options);
+  }
+
+  // ----- navigation and particles ------------------------------------------
+
+  /**
+   * Works out where something of a given size can walk, from the colliders and
+   * static bodies as they are now, for finding paths. Build it after the level.
+   */
+  createNavigation(options: NavigationOptions): Navigation {
+    return new Navigation(this.#core, options);
+  }
+
+  /** A source of specks for spray, smoke, sparks and the like. */
+  createParticles(options: ParticleOptions = {}): Particles {
+    return new Particles(this.#core, options);
+  }
+
+  // ----- game helpers ------------------------------------------------------
+
+  /** A camera that glides after something from a fixed angle. */
+  createFollowCamera(options?: FollowCameraOptions): FollowCamera {
+    return new FollowCamera(this.#core, options);
+  }
+
+  /** Works HTML menus from the keyboard and gamepad. */
+  createMenuControls(options: MenuOptions): MenuControls {
+    return new MenuControls(this.input.gamepad, options, this.#abort.signal);
   }
 
   // ----- post-processing ---------------------------------------------------
@@ -571,18 +675,14 @@ export class Engine {
    */
   run(update?: (frame: Frame) => void): void {
     this.stop();
-    let last: number | undefined;
-    let time = 0;
-    let index = 0;
+    this.#core.reset_clock();
     const tick = (now: number) => {
       // Requested first, so that `stop()` inside a callback cancels it.
       this.#frameRequest = requestAnimationFrame(tick);
       if (this.#contextLost) return;
-      const dt = last === undefined ? 0 : Math.min(Math.max(now - last, 0) / 1000, 0.1);
-      last = now;
-      time += dt;
+      const [dt, time, index] = this.#core.tick_clock(now) as unknown as [number, number, number];
       try {
-        update?.({ dt, time, index: index++ });
+        update?.({ dt, time, index });
         if (this.#destroyed) return;
         this.step(dt);
         if (this.#destroyed) return;

@@ -3,7 +3,9 @@
 //!
 //! Colors are sRGB in `0..=1`, angles are radians, quaternions are `x, y, z, w`.
 
+mod controls;
 mod gl;
+mod helpers;
 mod post;
 mod renderer;
 mod tracer;
@@ -11,13 +13,17 @@ mod tracer;
 use bruin_core::animation::PlayOptions;
 use bruin_core::camera::Projection;
 use bruin_core::character::Character;
+use bruin_core::clock::FrameClock;
 use bruin_core::color::{linear_from_srgb, srgb_to_linear};
 use bruin_core::environment::{Fog, PointLight, Sky};
 use bruin_core::geometry::Geometry;
 use bruin_core::glam::{EulerRot, Quat, Vec2, Vec3, Vec4};
 use bruin_core::ik::{Kind, Target};
+use bruin_core::input::{Gamepad, Keyboard};
 use bruin_core::material::{Material, Surface, TextureSlot};
 use bruin_core::model::{self, Model};
+use bruin_core::navigation::{NavGrid, NavOptions};
+use bruin_core::particles::{Burst, ParticleSettings, ParticleSystem};
 use bruin_core::physics::{BodyKind, BodyOptions, Shape};
 use bruin_core::raycast::{raycast, Ray, RayHit};
 use bruin_core::scene::Scene;
@@ -33,6 +39,14 @@ fn encode_hit(hit: RayHit) -> Vec<f64> {
     out.extend(hit.point.to_array().map(f64::from));
     out.extend(hit.normal.to_array().map(f64::from));
     out
+}
+
+/// Three numbers, if three were given.
+fn triple(values: Option<Vec<f32>>) -> Option<Vec3> {
+    match values.as_deref() {
+        Some(&[x, y, z]) => Some(Vec3::new(x, y, z)),
+        _ => None,
+    }
 }
 
 fn error(message: impl std::fmt::Display) -> JsError {
@@ -52,6 +66,12 @@ fn sampling(nearest: bool, wrap_s: u8, wrap_t: u8, srgb: bool) -> Sampling {
         wrap_t: wrap(wrap_t),
         srgb,
     }
+}
+
+/// Whether a model's reference to another file may be followed.
+#[wasm_bindgen]
+pub fn check_model_uri(uri: &str) -> Result<(), JsError> {
+    model::check_uri(uri).map_err(error)
 }
 
 /// The URIs of the external buffers a model file refers to.
@@ -96,6 +116,9 @@ pub struct Engine {
     renderer: Renderer,
     /// `[animator, clip]` pairs not yet collected by [`Engine::take_finished`].
     finished: Vec<u32>,
+    keyboard: Keyboard,
+    gamepad: Gamepad,
+    clock: FrameClock,
 }
 
 #[wasm_bindgen]
@@ -107,6 +130,9 @@ impl Engine {
             scene: Scene::new(),
             renderer: Renderer::new(canvas, antialias).map_err(error)?,
             finished: Vec::new(),
+            keyboard: Keyboard::default(),
+            gamepad: Gamepad::default(),
+            clock: FrameClock::default(),
         })
     }
 
@@ -120,6 +146,7 @@ impl Engine {
             self.finished.extend([animator, clip as u32]);
         }
         let events = self.scene.step_physics(dt);
+        self.scene.update_particles(dt);
         if dt.is_finite() && dt > 0.0 {
             self.scene.time += f64::from(dt);
         }
@@ -241,6 +268,27 @@ impl Engine {
         self.add_mesh(Geometry::torus(radius, tube, segments, tube_segments))
     }
 
+    /// `points` are `x, z` pairs. See `Geometry::prism`.
+    pub fn create_prism(
+        &mut self,
+        points: &[f32],
+        height: f32,
+        closed: bool,
+        caps: bool,
+    ) -> Result<u32, JsError> {
+        if !points.len().is_multiple_of(2) {
+            return Err(error("prism points are x and z pairs"));
+        }
+        let points: Vec<Vec2> = points
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&p| Vec2::from_array(p))
+            .collect();
+        let geometry = Geometry::prism(&points, height, closed, caps).map_err(error)?;
+        Ok(self.add_mesh(geometry))
+    }
+
     /// `colors` is RGBA per vertex, sRGB unless `linear_colors`.
     pub fn create_mesh(
         &mut self,
@@ -265,6 +313,12 @@ impl Engine {
             .collect();
         let geometry =
             Geometry::from_buffers(positions, normals, uvs, &colors, indices).map_err(error)?;
+        Ok(self.add_mesh(geometry))
+    }
+
+    /// A mesh from what a `MeshBuilder` has gathered.
+    pub fn create_built_mesh(&mut self, builder: &helpers::MeshBuilder) -> Result<u32, JsError> {
+        let geometry = builder.0.geometry().map_err(error)?;
         Ok(self.add_mesh(geometry))
     }
 
@@ -385,33 +439,72 @@ impl Engine {
         Ok(())
     }
 
+    // ----- model instances -------------------------------------------------
+
+    /// Registers a model's parts, each list in the order the model has them.
+    pub fn create_model_asset(
+        &mut self,
+        model: &ModelData,
+        meshes: Vec<u32>,
+        skins: Vec<u32>,
+        clips: Vec<u32>,
+    ) -> u32 {
+        self.scene
+            .add_model_asset(&model.0.description, meshes, skins, clips)
+    }
+
+    pub fn set_model_materials(&mut self, asset: u32, materials: Vec<u32>) -> Result<(), JsError> {
+        if !self.scene.set_model_materials(asset, materials) {
+            return Err(error("the model has been destroyed"));
+        }
+        Ok(())
+    }
+
+    /// Fills `root` with a copy of the model. Returns the animator, or 0, then
+    /// `[entity, mesh or 0, material or 0]` for each entity made, parents first.
+    pub fn instantiate_model(
+        &mut self,
+        asset: u32,
+        root: u32,
+        cast_shadow: bool,
+    ) -> Result<Vec<u32>, JsError> {
+        let instance = self.scene.instantiate_model(asset, root, cast_shadow)?;
+        let mut out = vec![instance.animator.unwrap_or(0)];
+        for made in instance.spawned {
+            out.extend([
+                made.entity,
+                made.mesh.unwrap_or(0),
+                made.material.unwrap_or(0),
+            ]);
+        }
+        Ok(out)
+    }
+
+    pub fn destroy_model_asset(&mut self, asset: u32) {
+        self.scene.models.remove(asset);
+    }
+
     // ----- inverse kinematics ----------------------------------------------
 
     pub fn create_limb_ik(&mut self, bone: u32) -> Result<u32, JsError> {
         Ok(self.scene.add_limb_ik(bone)?)
     }
 
-    /// The direction `(x, y, z)`, in the space of the `reference` entity (0 for
-    /// the world), is the way the bone currently faces.
+    /// `forward` is the way the bone faces now, empty for the usual front. It
+    /// is in the space of `reference` (0 for the world) if `has_reference`.
     pub fn create_aim_ik(
         &mut self,
         bone: u32,
+        has_reference: bool,
         reference: u32,
-        x: f32,
-        y: f32,
-        z: f32,
+        forward: &[f32],
     ) -> Result<u32, JsError> {
-        let mut forward = Vec3::new(x, y, z);
-        if reference != 0 {
-            forward = self
-                .scene
-                .world_matrix(reference)?
-                .transform_vector3(forward);
-        }
-        let forward = forward
-            .try_normalize()
-            .ok_or_else(|| error("the forward direction cannot be zero"))?;
-        Ok(self.scene.add_aim_ik(bone, forward)?)
+        let reference = has_reference.then(|| (reference != 0).then_some(reference));
+        let forward = match *forward {
+            [x, y, z] => Some(Vec3::new(x, y, z)),
+            _ => None,
+        };
+        Ok(self.scene.add_aim_ik_facing(bone, reference, forward)?)
     }
 
     pub fn has_ik(&self, id: u32) -> bool {
@@ -782,6 +875,30 @@ impl Engine {
         Ok(self.scene.look_at(id, Vec3::new(x, y, z), Vec3::Y)?)
     }
 
+    pub fn set_entity_name(&mut self, id: u32, name: String) -> Result<(), JsError> {
+        self.scene.entity_mut(id)?.name = name;
+        Ok(())
+    }
+
+    pub fn entity_name(&self, id: u32) -> Result<String, JsError> {
+        Ok(self.scene.entity(id)?.name.clone())
+    }
+
+    /// 0 for none.
+    pub fn parent(&self, id: u32) -> Result<u32, JsError> {
+        Ok(self.scene.entity(id)?.parent().unwrap_or(0))
+    }
+
+    pub fn children(&self, id: u32) -> Result<Vec<u32>, JsError> {
+        Ok(self.scene.entity(id)?.children().to_vec())
+    }
+
+    /// A descendant of `within` by name, or with 0 any entity. 0 if none.
+    pub fn find_entity(&self, within: u32, name: &str) -> u32 {
+        let within = (within != 0).then_some(within);
+        self.scene.find(within, name).unwrap_or(0)
+    }
+
     /// A `parent` of 0 detaches the entity.
     pub fn set_parent(&mut self, id: u32, parent: u32) -> Result<(), JsError> {
         Ok(self.scene.set_parent(id, (parent != 0).then_some(parent))?)
@@ -797,6 +914,14 @@ impl Engine {
         Ok(self
             .scene
             .set_material(id, (material != 0).then_some(material))?)
+    }
+
+    pub fn visible(&self, id: u32) -> Result<bool, JsError> {
+        Ok(self.scene.entity(id)?.visible)
+    }
+
+    pub fn cast_shadow(&self, id: u32) -> Result<bool, JsError> {
+        Ok(self.scene.entity(id)?.cast_shadow)
     }
 
     pub fn set_visible(&mut self, id: u32, visible: bool) -> Result<(), JsError> {
@@ -871,50 +996,226 @@ impl Engine {
         [ray.origin.to_array(), ray.direction.to_array()].concat()
     }
 
+    /// `[ndc x, ndc y, depth]` of a world point, or nothing if it is behind
+    /// the camera.
+    pub fn camera_project(&self, x: f32, y: f32, z: f32) -> Vec<f32> {
+        self.scene
+            .camera
+            .project(Vec3::new(x, y, z), self.renderer.aspect())
+            .map_or_else(Vec::new, |(ndc, depth)| vec![ndc.x, ndc.y, depth])
+    }
+
+    // ----- navigation ------------------------------------------------------
+
+    /// `bounds` is `[min x, y, z, max x, y, z]`, and `seed` is empty or a
+    /// point that all kept ground must be reachable from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_navigation(
+        &mut self,
+        bounds: &[f32],
+        cell_size: f32,
+        radius: f32,
+        height: f32,
+        step_height: f32,
+        max_slope: f32,
+        seed: &[f32],
+    ) -> Result<u32, JsError> {
+        let &[a, b, c, d, e, f] = bounds else {
+            return Err(error("navigation bounds need six numbers"));
+        };
+        // Colliders are placed by their entities' world transforms.
+        let alpha = self.scene.physics.alpha();
+        self.scene.update_world_transforms(alpha);
+        let grid = NavGrid::build(
+            &self.scene,
+            NavOptions {
+                min: Vec3::new(a, b, c),
+                max: Vec3::new(d, e, f),
+                cell_size,
+                radius,
+                height,
+                step_height,
+                max_slope,
+                reachable_from: (seed.len() == 3).then(|| Vec3::new(seed[0], seed[1], seed[2])),
+            },
+        )
+        .map_err(error)?;
+        Ok(self.scene.navigations.insert(grid))
+    }
+
+    fn navigation(&mut self, id: u32) -> Result<&mut NavGrid, JsError> {
+        self.scene
+            .navigations
+            .get_mut(id)
+            .ok_or_else(|| error("the navigation grid has been destroyed"))
+    }
+
+    /// The corners of a way between two points as `x, y, z` triples, empty if
+    /// there is none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn navigation_path(
+        &mut self,
+        id: u32,
+        from_x: f32,
+        from_y: f32,
+        from_z: f32,
+        to_x: f32,
+        to_y: f32,
+        to_z: f32,
+        reach: f32,
+    ) -> Result<Vec<f32>, JsError> {
+        let from = Vec3::new(from_x, from_y, from_z);
+        let to = Vec3::new(to_x, to_y, to_z);
+        let path = self.navigation(id)?.find_path(from, to, reach);
+        Ok(path
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|p| p.to_array())
+            .collect())
+    }
+
+    pub fn navigation_nearest(
+        &mut self,
+        id: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        reach: f32,
+    ) -> Result<Vec<f32>, JsError> {
+        let point = self.navigation(id)?.nearest(Vec3::new(x, y, z), reach);
+        Ok(point.map_or_else(Vec::new, |p| p.to_array().to_vec()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn navigation_clear(
+        &mut self,
+        id: u32,
+        from_x: f32,
+        from_y: f32,
+        from_z: f32,
+        to_x: f32,
+        to_y: f32,
+        to_z: f32,
+    ) -> Result<bool, JsError> {
+        Ok(self.navigation(id)?.is_clear(
+            Vec3::new(from_x, from_y, from_z),
+            Vec3::new(to_x, to_y, to_z),
+        ))
+    }
+
+    pub fn destroy_navigation(&mut self, id: u32) {
+        self.scene.navigations.remove(id);
+    }
+
+    // ----- particles -------------------------------------------------------
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_particles(
+        &mut self,
+        capacity: u32,
+        gravity_x: f32,
+        gravity_y: f32,
+        gravity_z: f32,
+        drag: f32,
+        additive: bool,
+        glow: f32,
+    ) -> u32 {
+        self.scene
+            .particles
+            .insert(ParticleSystem::new(ParticleSettings {
+                capacity: capacity as usize,
+                gravity: Vec3::new(gravity_x, gravity_y, gravity_z),
+                drag,
+                additive,
+                glow,
+            }))
+    }
+
+    fn particles(&mut self, id: u32) -> Result<&mut ParticleSystem, JsError> {
+        self.scene
+            .particles
+            .get_mut(id)
+            .ok_or_else(|| error("the particles have been destroyed"))
+    }
+
+    /// `burst` is position (3), velocity (3), spread, jitter, count, life (2),
+    /// size (2), and the sRGB colors with opacity at birth and death (4 each).
+    pub fn emit_particles(&mut self, id: u32, burst: &[f32]) -> Result<(), JsError> {
+        let Ok(v) = <&[f32; 21]>::try_from(burst) else {
+            return Err(error("a particle burst needs 21 numbers"));
+        };
+        let color = |i: usize| linear_from_srgb(v[i], v[i + 1], v[i + 2]).extend(v[i + 3]);
+        self.particles(id)?.emit(Burst {
+            position: Vec3::new(v[0], v[1], v[2]),
+            velocity: Vec3::new(v[3], v[4], v[5]),
+            spread: v[6],
+            jitter: v[7],
+            count: v[8].max(0.0) as u32,
+            life: [v[9], v[10]],
+            size: [v[11], v[12]],
+            color: [color(13), color(17)],
+        });
+        Ok(())
+    }
+
+    pub fn particle_count(&mut self, id: u32) -> Result<u32, JsError> {
+        Ok(self.particles(id)?.len() as u32)
+    }
+
+    pub fn clear_particles(&mut self, id: u32) -> Result<(), JsError> {
+        self.particles(id)?.clear();
+        Ok(())
+    }
+
+    pub fn destroy_particles(&mut self, id: u32) {
+        self.scene.particles.remove(id);
+    }
+
     // ----- environment -----------------------------------------------------
 
     pub fn set_background(&mut self, r: f32, g: f32, b: f32) {
         self.scene.environment.background = Vec3::new(r, g, b);
     }
 
-    pub fn set_sun_direction(&mut self, x: f32, y: f32, z: f32) {
-        if let Some(direction) = Vec3::new(x, y, z).try_normalize() {
-            self.scene.environment.sun.direction = direction;
+    /// Changes whichever of the sun's properties are given. A zero direction is
+    /// ignored.
+    pub fn set_sun(
+        &mut self,
+        color: Option<Vec<f32>>,
+        intensity: Option<f32>,
+        direction: Option<Vec<f32>>,
+        shadows: Option<bool>,
+        shadow_extent: Option<f32>,
+    ) {
+        let sun = &mut self.scene.environment.sun;
+        if let Some(color) = triple(color) {
+            sun.color = linear_from_srgb(color.x, color.y, color.z);
         }
+        sun.intensity = intensity.unwrap_or(sun.intensity);
+        if let Some(direction) = triple(direction).and_then(Vec3::try_normalize) {
+            sun.direction = direction;
+        }
+        sun.cast_shadows = shadows.unwrap_or(sun.cast_shadows);
+        sun.shadow_extent = shadow_extent.unwrap_or(sun.shadow_extent);
     }
 
-    pub fn set_sun_light(&mut self, r: f32, g: f32, b: f32, intensity: f32) {
-        let sun = &mut self.scene.environment.sun;
-        sun.color = linear_from_srgb(r, g, b);
-        sun.intensity = intensity;
-    }
-
-    pub fn set_sun_shadows(&mut self, enabled: bool, extent: f32) {
-        let sun = &mut self.scene.environment.sun;
-        sun.cast_shadows = enabled;
-        sun.shadow_extent = extent;
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub fn set_ambient(
         &mut self,
-        sky_r: f32,
-        sky_g: f32,
-        sky_b: f32,
-        ground_r: f32,
-        ground_g: f32,
-        ground_b: f32,
-        intensity: f32,
+        sky: Option<Vec<f32>>,
+        ground: Option<Vec<f32>>,
+        intensity: Option<f32>,
     ) {
         let ambient = &mut self.scene.environment.ambient;
-        ambient.sky = linear_from_srgb(sky_r, sky_g, sky_b);
-        ambient.ground = linear_from_srgb(ground_r, ground_g, ground_b);
-        ambient.intensity = intensity;
+        let linear = |c: Vec3| linear_from_srgb(c.x, c.y, c.z);
+        ambient.sky = triple(sky).map_or(ambient.sky, linear);
+        ambient.ground = triple(ground).map_or(ambient.ground, linear);
+        ambient.intensity = intensity.unwrap_or(ambient.intensity);
     }
 
-    pub fn set_fog(&mut self, r: f32, g: f32, b: f32, near: f32, far: f32) {
+    /// Without a color the fog matches the sky's horizon, or the background.
+    pub fn set_fog(&mut self, color: Option<Vec<f32>>, near: f32, far: f32) {
         self.scene.environment.fog = Some(Fog {
-            color: Vec3::new(r, g, b),
+            color: triple(color),
             near,
             far,
         });
@@ -929,29 +1230,36 @@ impl Engine {
         self.scene.time
     }
 
-    pub fn set_wind(&mut self, x: f32, z: f32, strength: f32) {
+    /// `direction` is `x, z`. A zero direction is ignored.
+    pub fn set_wind(&mut self, direction: Option<Vec<f32>>, strength: Option<f32>) {
         let wind = &mut self.scene.environment.wind;
-        if let Some(direction) = Vec2::new(x, z).try_normalize() {
-            wind.direction = direction;
+        if let Some(&[x, z]) = direction.as_deref() {
+            let direction = Vec2::new(x, z);
+            if direction.try_normalize().is_some() {
+                wind.direction = direction;
+            }
         }
-        wind.strength = strength.max(0.0);
+        wind.strength = strength.map_or(wind.strength, |s| s.max(0.0));
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// `[direction x, direction z, strength]`
+    pub fn wind(&self) -> Vec<f32> {
+        let wind = self.scene.environment.wind;
+        vec![wind.direction.x, wind.direction.y, wind.strength]
+    }
+
+    /// A sky with whatever is given, and the usual look for the rest.
     pub fn set_sky(
         &mut self,
-        top_r: f32,
-        top_g: f32,
-        top_b: f32,
-        horizon_r: f32,
-        horizon_g: f32,
-        horizon_b: f32,
-        clouds: f32,
+        top: Option<Vec<f32>>,
+        horizon: Option<Vec<f32>>,
+        clouds: Option<f32>,
     ) {
+        let usual = Sky::default();
         self.scene.environment.sky = Some(Sky {
-            top: Vec3::new(top_r, top_g, top_b),
-            horizon: Vec3::new(horizon_r, horizon_g, horizon_b),
-            clouds: clouds.clamp(0.0, 1.0),
+            top: triple(top).unwrap_or(usual.top),
+            horizon: triple(horizon).unwrap_or(usual.horizon),
+            clouds: clouds.unwrap_or(usual.clouds).clamp(0.0, 1.0),
         });
     }
 
@@ -1038,6 +1346,25 @@ impl Engine {
         let ignore = (ignore != 0).then_some(ignore);
         let hit = self.scene.raycast_colliders(ray, max_distance, ignore);
         hit.map_or_else(Vec::new, encode_hit)
+    }
+
+    /// Every hit along the ray, nearest first, eight numbers each.
+    #[allow(clippy::too_many_arguments)]
+    pub fn raycast_colliders_all(
+        &self,
+        ox: f32,
+        oy: f32,
+        oz: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        max_distance: f32,
+        ignore: u32,
+    ) -> Vec<f64> {
+        let ray = Ray::new(Vec3::new(ox, oy, oz), Vec3::new(dx, dy, dz));
+        let ignore = (ignore != 0).then_some(ignore);
+        let hits = self.scene.raycast_colliders_all(ray, max_distance, ignore);
+        hits.into_iter().flat_map(encode_hit).collect()
     }
 
     // ----- physics ---------------------------------------------------------

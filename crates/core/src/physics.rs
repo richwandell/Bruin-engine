@@ -109,7 +109,7 @@ pub struct CollisionEvent {
 
 pub(crate) struct Body {
     pub(crate) handle: RigidBodyHandle,
-    collider: ColliderHandle,
+    pub(crate) collider: ColliderHandle,
     /// Position and rotation before and after the last step, for rendering.
     previous: (Vec3, Quat),
     current: (Vec3, Quat),
@@ -309,7 +309,7 @@ impl Physics {
 }
 
 /// The position, rotation and scale of a world matrix, if it has any volume.
-fn split(matrix: Mat4) -> Option<(Pose, Vec3)> {
+pub(crate) fn split(matrix: Mat4) -> Option<(Pose, Vec3)> {
     if !matrix.is_finite() || matrix.determinant().abs() < 1e-12 {
         return None;
     }
@@ -714,11 +714,46 @@ impl Scene {
         max_distance: f32,
         ignore: Option<u32>,
     ) -> Option<RayHit> {
+        let mut best = None;
+        self.cast_at_colliders(ray, max_distance, ignore, |hit| {
+            best = Some(hit);
+            // Only something nearer matters from now on.
+            hit.distance
+        });
+        best
+    }
+
+    /// Every solid surface along a ray, nearest first: the first place it meets
+    /// each collider or body, again leaving out sensors and characters.
+    pub fn raycast_colliders_all(
+        &self,
+        ray: Ray,
+        max_distance: f32,
+        ignore: Option<u32>,
+    ) -> Vec<RayHit> {
+        let mut hits = Vec::new();
+        self.cast_at_colliders(ray, max_distance, ignore, |hit| {
+            hits.push(hit);
+            max_distance
+        });
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        hits
+    }
+
+    /// Casts a ray at each solid thing in turn. `found` is told of every hit and
+    /// answers how far away the next one may be.
+    fn cast_at_colliders(
+        &self,
+        ray: Ray,
+        max_distance: f32,
+        ignore: Option<u32>,
+        mut found: impl FnMut(RayHit) -> f32,
+    ) {
         if ray.direction == Vec3::ZERO {
-            return None;
+            return;
         }
         let query = rapier::Ray::new(ray.origin, ray.direction);
-        let mut best: Option<RayHit> = None;
+        let mut limit = max_distance;
         let solids = self.physics.solids.iter().map(|(&id, s)| (id, s.collider));
         let bodies = self.physics.bodies.iter().map(|(&id, b)| (id, b.collider));
         for (id, handle) in solids.chain(bodies) {
@@ -732,7 +767,6 @@ impl Scene {
             let Some((pose, _)) = self.world_matrix(id).ok().and_then(split) else {
                 continue;
             };
-            let limit = best.map_or(max_distance, |h| h.distance);
             let shape = collider.shape();
             if !crate::raycast::hits_aabb(
                 ray.origin,
@@ -748,7 +782,7 @@ impl Scene {
                 if normal.dot(ray.direction) > 0.0 {
                     normal = -normal;
                 }
-                best = Some(RayHit {
+                limit = found(RayHit {
                     entity: id,
                     distance: hit.time_of_impact,
                     point: ray.origin + ray.direction * hit.time_of_impact,
@@ -756,7 +790,6 @@ impl Scene {
                 });
             }
         }
-        best
     }
 
     pub fn character(&self, id: u32) -> Result<&Character, SceneError> {

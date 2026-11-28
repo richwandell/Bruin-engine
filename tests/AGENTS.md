@@ -7,6 +7,7 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 | --- | --- |
 | `smoke.mjs` | Drives both demos in headless Google Chrome |
 | `fixtures.mjs` | Small generated models with predictable renderings |
+| `sdk.test.mjs` | Math, geometry and mesh builder through the wasm module, in Node |
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
 | `output/` | Screenshots and scratch files (gitignored) |
 
@@ -15,9 +16,10 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 ```sh
 npm run test:rust                 # fast, native
 npm run test:browser              # builds everything, then smoke.mjs
+npm run test:sdk                  # builds the SDK (after build:wasm), then *.test.mjs
 node tests/smoke.mjs --dev        # against the vite dev server
 node tests/samples.mjs path/to/models   # after npm run build
-npm test                          # Rust and browser
+npm test                          # all three
 ```
 
 Needs an installed Google Chrome, or set `CHROME_PATH`.

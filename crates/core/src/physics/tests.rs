@@ -574,6 +574,34 @@ fn colliders_and_bodies_can_be_raycast() {
 }
 
 #[test]
+fn every_solid_along_a_ray_is_found_nearest_first() {
+    let mut scene = Scene::new();
+    let ground = ground(&mut scene);
+    let at = |y| Vec3::new(1.0, y, 1.0);
+    let high = add(&mut scene, at(6.0), cube(BodyKind::Static, 1.0));
+    // A mesh, which the ray passes through twice but should report once.
+    let mesh = solid(
+        &mut scene,
+        Geometry::cuboid(1.0, 1.0, 1.0),
+        at(3.0),
+        Quat::IDENTITY,
+    );
+    let mut sensor = cube(BodyKind::Static, 1.0);
+    sensor.sensor = true;
+    add(&mut scene, at(8.0), sensor);
+    let ray = Ray::new(at(10.0), Vec3::NEG_Y);
+    let found = |max, ignore| -> Vec<u32> {
+        let hits = scene.raycast_colliders_all(ray, max, ignore);
+        assert!(hits.windows(2).all(|w| w[0].distance <= w[1].distance));
+        hits.iter().map(|h| h.entity).collect()
+    };
+    assert_eq!(found(100.0, None), [high, mesh, ground]);
+    assert_eq!(found(100.0, Some(high)), [mesh, ground]);
+    assert_eq!(found(7.0, None), [high, mesh]);
+    assert!(found(1.0, None).is_empty());
+}
+
+#[test]
 fn colliders_follow_scale_and_parents() {
     let mut scene = Scene::new();
     let mesh = scene.meshes.insert(Geometry::cuboid(1.0, 1.0, 1.0));

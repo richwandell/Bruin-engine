@@ -6,6 +6,8 @@ which writes the JS bindings to `sdk/wasm`.
 | File in `src/` | Contents |
 | --- | --- |
 | `lib.rs` | The `wasm_bindgen` API: thin, handle based calls into `bruin-core` |
+| `controls.rs` | More of `Engine`: input, gamepad, frame clock, follow cameras |
+| `helpers.rs` | Bindings that need no engine: colors, math, shapes, mesh builder, menus |
 | `renderer.rs` | WebGL2 resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |
@@ -24,12 +26,13 @@ which writes the JS bindings to `sdk/wasm`.
 | `tracing.glsl` | Shadow rays through the scene's hierarchies |
 | `post.vert`, `bloom_down.frag`, `bloom_up.frag`, `composite.frag` | Post-processing |
 | `shadow.vert`, `shadow.frag` | Sun depth pass |
+| `particle.vert`, `particle.frag` | Camera facing discs, one instance each |
 
 ## Frame
 
 Cull and batch (`RenderList` in core), upload joint matrices and instances,
 shadow pass (2048 map), opaque batches, sky, then transparent objects back to
-front (water first). With post-processing on, those go to multisampled offscreen
+front (water first), then particles. With post-processing on, those go to multisampled offscreen
 targets instead of the canvas, followed by resolve, bloom and composite.
 
 ## Rules

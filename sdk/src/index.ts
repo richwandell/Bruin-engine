@@ -1,5 +1,6 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 export { Engine } from "./engine.js";
+export { loadBruin } from "./runtime.js";
 export { Animator } from "./animation.js";
 export { CharacterController } from "./controller.js";
 export type { CharacterOptions } from "./controller.js";
@@ -14,6 +15,7 @@ export type {
   Frame,
   MeshData,
   PixelData,
+  PrismData,
   RaycastHit,
   RaycastOptions,
   RayTracingOptions,
@@ -29,7 +31,11 @@ export type {
   ShapeOptions,
 } from "./entity.js";
 export { Camera } from "./camera.js";
-export type { Ray } from "./camera.js";
+export type { Ray, ScreenPoint } from "./camera.js";
+export { Navigation } from "./navigation.js";
+export type { NavigationOptions } from "./navigation.js";
+export { Particles } from "./particles.js";
+export type { ParticleBurst, ParticleOptions } from "./particles.js";
 export { Environment } from "./environment.js";
 export type {
   AmbientOptions,
@@ -51,5 +57,25 @@ export type {
 } from "./resources.js";
 export { Model } from "./model.js";
 export type { LoadModelOptions, ModelBounds, ModelInstanceOptions, ModelSource } from "./model.js";
-export { parseColor, vec3 } from "./math.js";
+export { clamp, heading, parseColor, random, turnBetween, turnToward, vec3 } from "./math.js";
 export type { ColorInput, Quat, Vec2, Vec3 } from "./math.js";
+export {
+  averagePoint,
+  distanceToLine,
+  distanceToLines,
+  distanceToSegment,
+  insideAnyPolygon,
+  insidePolygon,
+  orientedBox,
+  pointsAlongLine,
+  polygonArea,
+  polygonBounds,
+  trimOutline,
+} from "./geometry.js";
+export type { Box2, OrientedBox2, Point2 } from "./geometry.js";
+export { MeshBuilder } from "./mesh-builder.js";
+export type { BlobStyle, BoxStyle, RodStyle, ShapeStyle } from "./mesh-builder.js";
+export { FollowCamera } from "./follow-camera.js";
+export type { FollowCameraOptions } from "./follow-camera.js";
+export { MenuControls } from "./menu.js";
+export type { MenuOptions } from "./menu.js";

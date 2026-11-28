@@ -73,6 +73,7 @@ pub enum GeometryError {
     BadWeights,
     IndexOutOfRange(u32),
     NotFinite,
+    BadOutline,
 }
 
 impl fmt::Display for GeometryError {
@@ -83,6 +84,11 @@ impl fmt::Display for GeometryError {
             Self::BadWeights => write!(f, "joint weights must be finite and not negative"),
             Self::IndexOutOfRange(i) => write!(f, "index {i} is out of range"),
             Self::NotFinite => write!(f, "geometry contains NaN or infinite values"),
+            Self::BadOutline => write!(
+                f,
+                "an outline needs a positive height and at least 3 corners that do not cross, \
+                 or 2 if it is open"
+            ),
         }
     }
 }
@@ -104,6 +110,67 @@ pub struct Geometry {
     pub weights: Vec<[f32; 4]>,
     /// For each joint, the bind pose box of the vertices it influences.
     joint_bounds: Vec<Option<Aabb>>,
+}
+
+/// Positive when the corners run from +X toward +Y.
+fn signed_area(points: &[Vec2]) -> f32 {
+    (0..points.len())
+        .map(|i| points[i].perp_dot(points[(i + 1) % points.len()]))
+        .sum::<f32>()
+        * 0.5
+}
+
+/// Whether any two sides of a closed outline pass through each other.
+fn crosses_itself(points: &[Vec2]) -> bool {
+    let side = |a: Vec2, b: Vec2, p: Vec2| (b - a).perp_dot(p - a);
+    let count = points.len();
+    (0..count).any(|i| {
+        let (a, b) = (points[i], points[(i + 1) % count]);
+        (i + 2..count).any(|j| {
+            let (c, d) = (points[j], points[(j + 1) % count]);
+            side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
+        })
+    })
+}
+
+/// Splits a simple polygon with a positive area into triangles, by clipping
+/// off one corner at a time. `None` if its edges cross.
+fn triangulate(points: &[Vec2]) -> Option<Vec<[u32; 3]>> {
+    let turn = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    let mut left: Vec<usize> = (0..points.len()).collect();
+    let mut triangles = Vec::with_capacity(points.len() - 2);
+    let (mut i, mut misses) = (0, 0);
+    while left.len() > 3 {
+        let n = left.len();
+        let [p, q, r] = [left[(i + n - 1) % n], left[i % n], left[(i + 1) % n]];
+        let [a, b, c] = [points[p], points[q], points[r]];
+        let bend = turn(a, b, c);
+        // A corner in a straight line goes without leaving a triangle.
+        let straight = bend.abs() < 1e-7;
+        let ear = bend > 0.0
+            && !left.iter().any(|&k| {
+                let m = points[k];
+                ![a, b, c].contains(&m)
+                    && turn(a, b, m) >= 0.0
+                    && turn(b, c, m) >= 0.0
+                    && turn(c, a, m) >= 0.0
+            });
+        if ear || straight {
+            if ear {
+                triangles.push([p as u32, q as u32, r as u32]);
+            }
+            left.remove(i % n);
+            misses = 0;
+        } else {
+            i += 1;
+            misses += 1;
+            if misses > n {
+                return None;
+            }
+        }
+    }
+    triangles.push([left[0] as u32, left[1] as u32, left[2] as u32]);
+    Some(triangles)
 }
 
 #[derive(Default)]
@@ -365,6 +432,84 @@ impl Geometry {
         b.finish()
     }
 
+    /// A shape drawn on the ground and pulled up to `height`: `points` are
+    /// `[x, z]` corners, in either direction round.
+    ///
+    /// A `closed` outline makes walls facing outward, with a roof and a floor
+    /// if `caps`. An open one is a thin wall along the line. Wall UVs are in
+    /// world units, along the outline and down from the top; cap UVs are x and z.
+    pub fn prism(
+        points: &[Vec2],
+        height: f32,
+        closed: bool,
+        caps: bool,
+    ) -> Result<Self, GeometryError> {
+        if !height.is_finite() || points.iter().any(|p| !p.is_finite()) {
+            return Err(GeometryError::NotFinite);
+        }
+        let mut points = points.to_vec();
+        points.dedup_by(|a, b| a.abs_diff_eq(*b, 1e-5));
+        if closed && points.len() > 1 && points[0].abs_diff_eq(points[points.len() - 1], 1e-5) {
+            points.pop();
+        }
+        if height <= 0.0 || points.len() < if closed { 3 } else { 2 } {
+            return Err(GeometryError::BadOutline);
+        }
+        if closed {
+            let area = signed_area(&points);
+            if area.abs() < 1e-8 || crosses_itself(&points) {
+                return Err(GeometryError::BadOutline);
+            }
+            // Walk it from +X toward +Z, which puts the outside on the right.
+            if area < 0.0 {
+                points.reverse();
+            }
+        }
+        let count = points.len();
+        let edges = if closed { count } else { count - 1 };
+        let total: f32 = (0..edges)
+            .map(|i| points[i].distance(points[(i + 1) % count]))
+            .sum();
+
+        let mut b = Builder::default();
+        let mut walked = 0.0;
+        for i in 0..edges {
+            let (from, to) = (points[i], points[(i + 1) % count]);
+            let along = (to - from).normalize_or_zero();
+            let normal = Vec3::new(along.y, 0.0, -along.x);
+            let length = from.distance(to);
+            let (u_from, u_to) = (total - walked, total - walked - length);
+            walked += length;
+            let mut corner = |p: Vec2, y: f32, u: f32| {
+                b.vertex(Vec3::new(p.x, y, p.y), normal, Vec2::new(u, height - y))
+            };
+            let a = corner(from, 0.0, u_from);
+            let c = corner(to, 0.0, u_to);
+            let d = corner(to, height, u_to);
+            let e = corner(from, height, u_from);
+            b.triangle(a, e, d);
+            b.triangle(a, d, c);
+        }
+        if closed && caps {
+            let triangles = triangulate(&points).ok_or(GeometryError::BadOutline)?;
+            for (y, normal) in [(height, Vec3::Y), (0.0, Vec3::NEG_Y)] {
+                let first = b.positions.len() as u32;
+                for &p in &points {
+                    b.vertex(Vec3::new(p.x, y, p.y), normal, p);
+                }
+                for &[i, j, k] in &triangles {
+                    // Corners that run from +X toward +Z face downward.
+                    if y > 0.0 {
+                        b.triangle(first + i, first + k, first + j);
+                    } else {
+                        b.triangle(first + i, first + j, first + k);
+                    }
+                }
+            }
+        }
+        Ok(b.finish())
+    }
+
     /// A flat plane in XZ facing +Y.
     pub fn plane(width: f32, depth: f32) -> Self {
         let (x, z) = (width * 0.5, depth * 0.5);
@@ -561,5 +706,70 @@ mod tests {
         assert_eq!(build(&tri, &[0, 1]), GeometryError::BadLength("indices"));
         assert_eq!(build(&tri, &[0, 1, 3]), GeometryError::IndexOutOfRange(3));
         assert_eq!(build(&[f32::NAN; 9], &[]), GeometryError::NotFinite);
+    }
+
+    /// An L shape, which has one corner turning inward.
+    fn corner_house() -> Vec<Vec2> {
+        [
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 2.0),
+            (2.0, 2.0),
+            (2.0, 4.0),
+            (0.0, 4.0),
+        ]
+        .map(|(x, z)| Vec2::new(x, z))
+        .to_vec()
+    }
+
+    fn signed_volume(g: &Geometry) -> f32 {
+        g.triangles().map(|[a, b, c]| a.dot(b.cross(c)) / 6.0).sum()
+    }
+
+    #[test]
+    fn prisms_face_outward_whichever_way_they_are_drawn() {
+        let mut points = corner_house();
+        for _ in 0..2 {
+            let g = Geometry::prism(&points, 3.0, true, true).unwrap();
+            // 12 square units of floor, 3 high.
+            assert!((signed_volume(&g) - 36.0).abs() < 1e-3);
+            assert_eq!(g.indices.len() / 3, 6 * 2 + 4 * 2);
+            for [a, b, c] in g.indices.as_chunks::<3>().0 {
+                let [p, q, r] = [a, b, c].map(|&i| g.positions[i as usize]);
+                let face = (q - p).cross(r - p).normalize();
+                assert!(face.abs_diff_eq(g.normals[*a as usize], 1e-4));
+            }
+            points.reverse();
+        }
+    }
+
+    #[test]
+    fn open_and_uncapped_prisms_are_only_walls() {
+        let points = corner_house();
+        let ring = Geometry::prism(&points, 1.0, true, false).unwrap();
+        assert_eq!(ring.indices.len() / 3, 12);
+        let wall = Geometry::prism(&points[..3], 2.0, false, true).unwrap();
+        assert_eq!(wall.indices.len() / 3, 4);
+        assert_eq!(wall.bounds.max, Vec3::new(4.0, 2.0, 2.0));
+        // UVs run in world units from the top.
+        assert!(wall.uvs.iter().any(|uv| *uv == Vec2::new(6.0, 2.0)));
+    }
+
+    #[test]
+    fn bad_outlines_are_refused() {
+        let points = corner_house();
+        assert!(Geometry::prism(&points, 0.0, true, true).is_err());
+        assert!(Geometry::prism(&points[..2], 1.0, true, true).is_err());
+        assert!(Geometry::prism(&points[..1], 1.0, false, false).is_err());
+        assert!(Geometry::prism(&points, f32::NAN, true, true).is_err());
+        let flat = [Vec2::ZERO, Vec2::X, Vec2::X * 2.0];
+        assert!(Geometry::prism(&flat, 1.0, true, true).is_err());
+        let bow = [
+            Vec2::ZERO,
+            Vec2::new(3.0, 2.0),
+            Vec2::X * 3.0,
+            Vec2::new(0.0, 1.0),
+        ];
+        assert!(Geometry::prism(&bow, 1.0, true, true).is_err());
     }
 }

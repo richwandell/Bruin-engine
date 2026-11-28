@@ -1,7 +1,7 @@
-import { ModelData, model_buffer_uris } from "../wasm/bruin_wasm.js";
+import { check_model_uri, ModelData, model_buffer_uris } from "../wasm/bruin_wasm.js";
 import type { Engine } from "./engine.js";
 import type { Entity, EntityOptions } from "./entity.js";
-import type { Quat, Vec3 } from "./math.js";
+import type { Vec3 } from "./math.js";
 import type { Clip, Material, Mesh, Skin, Texture, TextureWrap } from "./resources.js";
 
 /** A URL, or the contents of a `.glb` or `.gltf` file. A `File` is a `Blob`. */
@@ -26,23 +26,13 @@ export interface ModelBounds {
 /** As for `engine.spawn`, except that the model supplies meshes and materials. */
 export type ModelInstanceOptions = Omit<EntityOptions, "mesh" | "material">;
 
-/** What the engine reports about a parsed file. */
+/** What the engine reports about a parsed file that the browser has to act on. */
 interface Description {
   meshCount: number;
   materials: MaterialDescription[];
   textures: { image: number; nearest: boolean; wrapS: TextureWrap; wrapT: TextureWrap }[];
   images: { uri: string | null; mimeType: string | null }[];
-  nodes: {
-    name: string;
-    translation: Vec3;
-    rotation: Quat;
-    scale: Vec3;
-    children: number[];
-    primitives: { mesh: number; material: number }[];
-    skin: number | null;
-  }[];
-  roots: number[];
-  skins: { joints: number[] }[];
+  skins: unknown[];
   animations: { name: string }[];
   bounds: [Vec3, Vec3];
   warnings: string[];
@@ -68,7 +58,8 @@ interface MaterialDescription {
   emissiveTexture: number | null;
 }
 
-interface Resources {
+/** @internal */
+export interface Resources {
   meshes: Mesh[];
   materials: Material[];
   textures: Texture[];
@@ -88,6 +79,8 @@ export class Model {
     private readonly engine: Engine,
     private readonly description: Description,
     private readonly resources: Resources,
+    /** The core's record of how the parts fit together. */
+    private readonly asset: number,
   ) {}
 
   get bounds(): ModelBounds {
@@ -127,46 +120,9 @@ export class Model {
    */
   instantiate(options: ModelInstanceOptions = {}): Entity {
     if (this.#destroyed) throw new Error("The model has been destroyed");
-    const { nodes, roots } = this.description;
-    const { meshes, materials, skins, clips } = this.resources;
-    const { castShadow } = options;
-
     const root = this.engine.spawn(options);
-    root.isModelRoot = true;
     try {
-      const entities: Entity[] = [];
-      const skinned: [Entity, number][] = [];
-      const pending = roots.map((index): [number, Entity] => [index, root]).reverse();
-      while (pending.length > 0) {
-        const [index, parent] = pending.pop()!;
-        const node = nodes[index]!;
-        const entity = this.engine.spawn({
-          name: node.name,
-          parent,
-          position: node.translation,
-          rotation: node.rotation,
-          scale: node.scale,
-          castShadow,
-        });
-        entities[index] = entity;
-        for (const { mesh, material } of node.primitives) {
-          // An entity draws one mesh, so further primitives become children.
-          const target =
-            node.primitives.length === 1 ? entity : this.engine.spawn({ parent: entity, castShadow });
-          target.mesh = meshes[mesh]!;
-          target.material = materials[material]!;
-          if (node.skin !== null) skinned.push([target, node.skin]);
-        }
-        for (let i = node.children.length - 1; i >= 0; i--) {
-          pending.push([node.children[i]!, entity]);
-        }
-      }
-      // Joints may come after the meshes they drive, so bind them last.
-      for (const [entity, skin] of skinned) {
-        const joints = this.description.skins[skin]!.joints.map((i) => entities[i]!);
-        this.engine.bindSkin(entity, skins[skin]!, joints);
-      }
-      if (clips.length > 0) this.engine.createAnimator(root, entities, clips);
+      this.engine.fillInstance(root, this.asset, this.resources, options.castShadow ?? true);
     } catch (error) {
       root.destroy();
       throw error;
@@ -178,6 +134,7 @@ export class Model {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.engine.destroyModelAsset(this.asset);
     release(this.resources);
   }
 }
@@ -214,6 +171,7 @@ export async function loadModel(
     clips: [],
   };
   const parsed = new ModelData(bytes, buffers);
+  let asset = 0;
   let description: Description;
   const embedded: (Blob | undefined)[] = [];
   try {
@@ -233,6 +191,7 @@ export async function loadModel(
     description.animations.forEach(({ name }, i) => {
       resources.clips.push(engine.createModelClip(parsed, i, name));
     });
+    asset = engine.createModelAsset(parsed, resources);
   } catch (error) {
     release(resources);
     throw error;
@@ -323,12 +282,16 @@ export async function loadModel(
         }),
       );
     });
+    engine.setModelMaterials(asset, resources.materials);
   } catch (error) {
     // A destroyed engine has already freed everything.
-    if (!engine.destroyed) release(resources);
+    if (!engine.destroyed) {
+      engine.destroyModelAsset(asset);
+      release(resources);
+    }
     throw error;
   }
-  return new Model(engine, description, resources);
+  return new Model(engine, description, resources, asset);
 }
 
 async function read(source: ModelSource): Promise<{ bytes: Uint8Array; url?: URL }> {
@@ -345,12 +308,10 @@ async function read(source: ModelSource): Promise<{ bytes: Uint8Array; url?: URL
   return { bytes: new Uint8Array(source) };
 }
 
-/** Models may only refer to `data:` URIs and relative paths. */
 function resolve(uri: string, base: URL | undefined): URL {
+  // The core decides what a model may refer to.
+  check_model_uri(uri);
   if (/^data:/i.test(uri)) return new URL(uri);
-  if (/^([a-z][a-z0-9+.-]*:|[/\\]{2})/i.test(uri)) {
-    throw new Error(`The model refers to "${uri}"; only relative and data: URIs are loaded`);
-  }
   if (!base) {
     throw new Error(`The model refers to the file "${uri}"; pass baseUrl to say where it is`);
   }

@@ -1,9 +1,14 @@
-import { ButtonState } from "./buttons.js";
+import type { Engine as Core } from "../wasm/bruin_wasm.js";
 import { GamepadInput } from "./gamepad.js";
 
-/** Bit in `PointerEvent.buttons` for each `PointerEvent.button` number. */
-const BUTTON_BITS = [1, 4, 2, 8, 16];
 const SCROLL_KEYS = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+/** In the order the core knows them. */
+const enum State {
+  Down,
+  Pressed,
+  Released,
+}
 
 /**
  * Polled keyboard, mouse and gamepad state. Keys are named by `KeyboardEvent.code`
@@ -13,22 +18,17 @@ const SCROLL_KEYS = new Set(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "Arro
  * "Pressed" and "released" are true for the one frame after the change.
  */
 export class Input {
-  #keys = new ButtonState<string>();
-  #buttons = new ButtonState<number>();
   #abort = new AbortController();
 
-  readonly gamepad = new GamepadInput();
+  readonly gamepad: GamepadInput;
 
-  /** In CSS pixels from the canvas's top left. */
-  readonly mouse = { x: 0, y: 0 };
-  /** Mouse movement since the last frame. Works with pointer lock. */
-  readonly mouseDelta = { x: 0, y: 0 };
-  /** Vertical scroll since the last frame, in pixels. Positive is toward the user. */
-  wheelDelta = 0;
-
-  /** @internal */
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  /** @internal Listens to the browser and passes what happens to the core. */
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly core: Core,
+  ) {
     const { signal } = this.#abort;
+    this.gamepad = new GamepadInput(core, signal);
 
     window.addEventListener(
       "keydown",
@@ -36,35 +36,24 @@ export class Input {
         if (isTyping(event.target)) return;
         const onGame = event.target === document.body || event.target === canvas;
         if (onGame && SCROLL_KEYS.has(event.code)) event.preventDefault();
-        if (!event.repeat) this.#keys.set(event.code, true);
+        if (!event.repeat) core.key(event.code, true);
       },
       { signal },
     );
     window.addEventListener(
       "keyup",
       (event) => {
-        this.#keys.set(event.code, false);
+        core.key(event.code, false);
         // macOS swallows other keyups while the command key is held.
-        if (event.key === "Meta") this.#keys.releaseAll();
+        if (event.key === "Meta") core.release_keys();
       },
       { signal },
     );
-    window.addEventListener(
-      "blur",
-      () => {
-        this.#keys.releaseAll();
-        this.#buttons.releaseAll();
-      },
-      { signal },
-    );
+    window.addEventListener("blur", () => core.release_input(), { signal });
 
     const pointer = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      this.mouse.x = event.clientX - rect.left;
-      this.mouse.y = event.clientY - rect.top;
-      BUTTON_BITS.forEach((bit, button) => {
-        this.#buttons.set(button, (event.buttons & bit) !== 0);
-      });
+      core.pointer(event.clientX - rect.left, event.clientY - rect.top, event.buttons);
     };
     canvas.addEventListener(
       "pointerdown",
@@ -78,20 +67,19 @@ export class Input {
     canvas.addEventListener(
       "pointermove",
       (event) => {
-        this.mouseDelta.x += event.movementX;
-        this.mouseDelta.y += event.movementY;
+        core.pointer_moved(event.movementX, event.movementY);
         pointer(event);
       },
       { signal },
     );
     canvas.addEventListener("pointerup", pointer, { signal });
-    canvas.addEventListener("pointercancel", () => this.#buttons.releaseAll(), { signal });
+    canvas.addEventListener("pointercancel", () => core.release_mouse(), { signal });
     canvas.addEventListener(
       "wheel",
       (event) => {
         event.preventDefault();
         // Firefox reports lines rather than pixels.
-        this.wheelDelta += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+        core.scroll(event.deltaY, event.deltaMode === 1);
       },
       { signal, passive: false },
     );
@@ -99,31 +87,61 @@ export class Input {
     canvas.style.touchAction = "none";
   }
 
+  /** Whether the engine, and with it the core's state, is gone. */
+  get #gone(): boolean {
+    return this.#abort.signal.aborted;
+  }
+
+  #key(code: string, state: State): boolean {
+    return !this.#gone && this.core.key_state(code, state);
+  }
+
+  #button(button: number, state: State): boolean {
+    return !this.#gone && this.core.mouse_button_state(button, state);
+  }
+
+  #mouse(index: number): number {
+    return this.#gone ? 0 : this.core.mouse_state()[index]!;
+  }
+
   isDown(code: string): boolean {
-    return this.#keys.down.has(code);
+    return this.#key(code, State.Down);
   }
   wasPressed(code: string): boolean {
-    return this.#keys.pressed.has(code);
+    return this.#key(code, State.Pressed);
   }
   wasReleased(code: string): boolean {
-    return this.#keys.released.has(code);
+    return this.#key(code, State.Released);
   }
 
   /** -1, 0 or 1 from two sets of keys: `axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"])`. */
   axis(negative: string | string[], positive: string | string[]): number {
-    const held = (codes: string | string[]) =>
-      [codes].flat().some((code) => this.isDown(code)) ? 1 : 0;
-    return held(positive) - held(negative);
+    return this.#gone ? 0 : this.core.key_axis([negative].flat(), [positive].flat());
   }
 
   isMouseDown(button = 0): boolean {
-    return this.#buttons.down.has(button);
+    return this.#button(button, State.Down);
   }
   wasMousePressed(button = 0): boolean {
-    return this.#buttons.pressed.has(button);
+    return this.#button(button, State.Pressed);
   }
   wasMouseReleased(button = 0): boolean {
-    return this.#buttons.released.has(button);
+    return this.#button(button, State.Released);
+  }
+
+  /** In CSS pixels from the canvas's top left. */
+  get mouse(): { x: number; y: number } {
+    return { x: this.#mouse(0), y: this.#mouse(1) };
+  }
+
+  /** Mouse movement since the last frame. Works with pointer lock. */
+  get mouseDelta(): { x: number; y: number } {
+    return { x: this.#mouse(2), y: this.#mouse(3) };
+  }
+
+  /** Vertical scroll since the last frame, in pixels. Positive is toward the user. */
+  get wheelDelta(): number {
+    return this.#mouse(4);
   }
 
   /** Must be called from a user gesture such as a click. */
@@ -139,12 +157,9 @@ export class Input {
 
   /** Clears per frame state. `engine.run` calls this for you. */
   endFrame(): void {
-    this.#keys.endFrame();
-    this.#buttons.endFrame();
+    if (this.#gone) return;
+    this.core.end_key_frame();
     this.gamepad.endFrame();
-    this.mouseDelta.x = 0;
-    this.mouseDelta.y = 0;
-    this.wheelDelta = 0;
   }
 
   /** @internal */

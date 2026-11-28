@@ -174,8 +174,9 @@ Plan to do these in the game, with browser APIs, or extend the engine:
 - Audio (use Web Audio), UI and text (use HTML over the canvas), saving
   (`localStorage`).
 - Touch controls, and input for more than one gamepad at a time.
-- Particles (pool entities), environment maps, and screen effects other than
-  bloom and color grading.
+- Environment maps, textured or colliding particles, and screen effects other
+  than bloom and color grading.
+- Navigation over more than one level, or around moving obstacles.
 - Changing a mesh's vertices or a texture's pixels after creation.
 - Physics joints, compound shapes and collision filtering. Bodies and
   characters cannot have a parent.

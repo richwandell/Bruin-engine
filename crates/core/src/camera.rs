@@ -1,3 +1,4 @@
+use crate::math::Random;
 use crate::raycast::Ray;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
@@ -98,6 +99,18 @@ impl Camera {
         self.projection_matrix(aspect) * self.view_matrix()
     }
 
+    /// Where a world point appears, in normalized device coordinates (`-1..1`,
+    /// +Y up), and how far in front of the camera it is. `None` if it is level
+    /// with the camera or behind it.
+    pub fn project(&self, point: Vec3, aspect: f32) -> Option<(Vec2, f32)> {
+        let depth = (point - self.position).dot(self.forward());
+        if !point.is_finite() || depth <= 1e-4 {
+            return None;
+        }
+        let clip = self.view_projection(aspect) * point.extend(1.0);
+        Some((Vec2::new(clip.x, clip.y) / clip.w, depth))
+    }
+
     /// World space ray through a point in normalized device coordinates
     /// (`-1..1`, +Y up).
     pub fn ray_from_ndc(&self, ndc: Vec2, aspect: f32) -> Ray {
@@ -106,6 +119,83 @@ impl Camera {
         // A mid depth point avoids the precision loss of the far plane.
         let mid = inverse.project_point3(ndc.extend(0.0));
         Ray::new(near, mid - near)
+    }
+}
+
+/// A camera that glides after something from a fixed angle, as in top down and
+/// three quarter view games.
+#[derive(Clone, Copy, Debug)]
+pub struct Follow {
+    /// Where the camera sits, measured from what it looks at.
+    pub offset: Vec3,
+    /// Look this many seconds ahead of a moving target.
+    pub lead: f32,
+    /// How quickly it catches up, per second. Infinite is at once.
+    pub smoothing: f32,
+    /// Scales the offset: above 1 is farther away.
+    pub zoom: f32,
+    focus: Vec3,
+    shake: f32,
+    noise: Random,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Self {
+            offset: Vec3::new(0.0, 10.0, 10.0),
+            lead: 0.0,
+            smoothing: 5.0,
+            zoom: 1.0,
+            focus: Vec3::ZERO,
+            shake: 0.0,
+            noise: Random::new(0x5eed),
+        }
+    }
+}
+
+impl Follow {
+    /// What it is looking at now.
+    pub fn focus(&self) -> Vec3 {
+        self.focus
+    }
+
+    /// Jolts the view by about `amount` units, dying away within half a second.
+    pub fn shake(&mut self, amount: f32) {
+        if amount.is_finite() {
+            self.shake = self.shake.max(amount);
+        }
+    }
+
+    /// Jumps straight to a target, as after a respawn or a cut.
+    pub fn snap(&mut self, camera: &mut Camera, target: Vec3) {
+        if target.is_finite() {
+            self.focus = target;
+            self.shake = 0.0;
+            self.place(camera);
+        }
+    }
+
+    /// Moves a frame of `dt` seconds toward a target moving at `velocity`.
+    pub fn update(&mut self, camera: &mut Camera, dt: f32, target: Vec3, velocity: Vec3) {
+        let goal = target + velocity * self.lead;
+        if dt > 0.0 && dt.is_finite() && goal.is_finite() {
+            let share = 1.0 - (-self.smoothing * dt).exp();
+            if share.is_finite() {
+                self.focus = self.focus.lerp(goal, share.clamp(0.0, 1.0));
+            }
+            self.shake *= (-7.0 * dt).exp();
+        }
+        self.place(camera);
+    }
+
+    fn place(&mut self, camera: &mut Camera) {
+        let jolt =
+            Vec3::from_array([0; 3].map(|_| (self.noise.next_unit() as f32 - 0.5) * self.shake));
+        let position = self.focus + self.offset * self.zoom + jolt;
+        if position.is_finite() {
+            camera.position = position;
+            camera.look_at(self.focus, Vec3::Y);
+        }
     }
 }
 
@@ -157,6 +247,71 @@ mod tests {
         camera.look_at(Vec3::ZERO, Vec3::Y);
         let ray = camera.ray_from_ndc(Vec2::ZERO, 1.5);
         assert!(ray.direction.abs_diff_eq(camera.forward(), 1e-3));
+    }
+
+    #[test]
+    fn projecting_undoes_the_ray_through_a_point() {
+        let mut camera = Camera {
+            position: Vec3::new(3.0, 4.0, 5.0),
+            ..Camera::default()
+        };
+        camera.look_at(Vec3::ZERO, Vec3::Y);
+        let ndc = Vec2::new(0.4, -0.3);
+        let ray = camera.ray_from_ndc(ndc, 1.5);
+        let (seen, depth) = camera
+            .project(ray.origin + ray.direction * 7.0, 1.5)
+            .unwrap();
+        assert!(seen.abs_diff_eq(ndc, 1e-4), "{seen}");
+        assert!(depth > 1.0 && depth < 7.2);
+        assert!(camera
+            .project(camera.position - camera.forward(), 1.5)
+            .is_none());
+    }
+
+    #[test]
+    fn a_follow_camera_glides_leads_and_settles_after_a_shake() {
+        let mut camera = Camera::default();
+        let mut follow = Follow {
+            offset: Vec3::new(0.0, 8.0, 6.0),
+            lead: 0.5,
+            smoothing: 4.0,
+            ..Follow::default()
+        };
+        follow.snap(&mut camera, Vec3::new(10.0, 1.0, 20.0));
+        assert_eq!(camera.position, Vec3::new(10.0, 9.0, 26.0));
+        assert!(camera
+            .forward()
+            .abs_diff_eq(Vec3::new(0.0, -0.8, -0.6), 1e-5));
+
+        let goal = Vec3::new(20.0, 1.0, 20.0);
+        follow.update(&mut camera, 0.25, goal, Vec3::ZERO);
+        assert!((follow.focus().x - (20.0 - 10.0 * (-1.0f32).exp())).abs() < 1e-4);
+        let moving = Vec3::new(4.0, 0.0, 0.0);
+        for _ in 0..200 {
+            follow.update(&mut camera, 0.05, goal, moving);
+        }
+        assert!(follow.focus().abs_diff_eq(Vec3::new(22.0, 1.0, 20.0), 1e-4));
+
+        // A frame of no time changes only the zoom.
+        follow.zoom = 2.0;
+        follow.update(&mut camera, 0.0, Vec3::ZERO, Vec3::ZERO);
+        let rest = Vec3::new(22.0, 17.0, 32.0);
+        assert!(camera.position.abs_diff_eq(rest, 1e-4));
+        follow.shake(5.0);
+        follow.update(&mut camera, 0.016, goal, moving);
+        let jolted = camera.position.distance(rest);
+        assert!(jolted > 0.01 && jolted < 5.0, "{jolted}");
+        for _ in 0..200 {
+            follow.update(&mut camera, 0.05, goal, moving);
+        }
+        assert!(camera.position.abs_diff_eq(rest, 1e-2));
+
+        follow.smoothing = f32::INFINITY;
+        follow.update(&mut camera, 0.01, Vec3::ZERO, Vec3::ZERO);
+        assert_eq!(follow.focus(), Vec3::ZERO);
+        follow.update(&mut camera, 0.01, Vec3::NAN, Vec3::ZERO);
+        follow.snap(&mut camera, Vec3::NAN);
+        assert!(camera.position.is_finite());
     }
 
     #[test]

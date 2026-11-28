@@ -13,9 +13,18 @@ Games do not need these: they use the TypeScript API in
 - Rust owns all engine state. TypeScript holds thin objects referring to it by
   generational `u32` handles (0 means none), so a stale reference errors rather
   than touching something else.
-- Only numbers and typed arrays cross the wasm boundary during a frame.
+- Mostly numbers and typed arrays cross the wasm boundary during a frame. Key
+  codes cross as strings when input is polled.
 - Logic goes in `core`; `web` only translates calls and draws. `core` must not
   depend on anything browser specific.
+- Rust is for speed and for building on other platforms later, so behavior
+  belongs in `core` even when it would be easy to write in the SDK. TypeScript
+  holds only wrappers, what a browser alone can do (events, the gamepad API,
+  HTML focus, fetching, image decoding, `requestAnimationFrame`), and trivial
+  arithmetic (`vec3`, `clamp`) where a call into wasm costs more than the work.
+- A function the host calls once per point is made slow by copying its data
+  across each time. Offer a prepared form that keeps the data in Rust, as
+  `PolygonSet` and `LineSet` do.
 
 ## Adding a feature
 

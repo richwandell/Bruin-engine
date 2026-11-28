@@ -1,5 +1,4 @@
-import { ButtonState } from "./buttons.js";
-import type { Vec2 } from "./math.js";
+import type { Engine as Core } from "../wasm/bruin_wasm.js";
 
 /** Where each button sits in the browser's "standard" gamepad layout. */
 const BUTTONS = {
@@ -39,8 +38,14 @@ export interface RumbleOptions {
   weak?: number;
 }
 
-const NAMES = Object.keys(BUTTONS) as PadButton[];
-const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low, value));
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+
+/** In the order the core knows them. */
+const enum State {
+  Down,
+  Pressed,
+  Released,
+}
 
 /**
  * Polled gamepad state, as `engine.input.gamepad`. With several pads connected
@@ -51,21 +56,24 @@ const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low,
  * browser does not recognize may report their buttons in another order.
  */
 export class GamepadInput {
-  #buttons = new ButtonState<PadButton>();
+  /** The browser's object for the pad the core chose. */
   #pad: Gamepad | null = null;
-  #deadZone = 0.15;
-  /** Whether the pads have been read since the frame began. */
-  #current = false;
+
+  /** @internal */
+  constructor(
+    private readonly core: Core,
+    private readonly engineGone: AbortSignal,
+  ) {}
 
   /**
    * How far a stick must move from the middle to count, `0..1`, which hides the
    * drift of worn sticks. Movement beyond it is rescaled to start at 0.
    */
   get deadZone(): number {
-    return this.#deadZone;
+    return this.engineGone.aborted ? 0 : this.core.pad_dead_zone();
   }
   set deadZone(value: number) {
-    this.#deadZone = clamp(value, 0, 0.95);
+    if (!this.engineGone.aborted) this.core.set_pad_dead_zone(value);
   }
 
   get connected(): boolean {
@@ -99,18 +107,15 @@ export class GamepadInput {
   }
 
   isDown(button: PadButton): boolean {
-    this.#read();
-    return this.#buttons.down.has(button);
+    return this.#button(button, State.Down);
   }
 
   wasPressed(button: PadButton): boolean {
-    this.#read();
-    return this.#buttons.pressed.has(button);
+    return this.#button(button, State.Pressed);
   }
 
   wasReleased(button: PadButton): boolean {
-    this.#read();
-    return this.#buttons.released.has(button);
+    return this.#button(button, State.Released);
   }
 
   /** Vibrates the pad, where the pad and browser can. Replaces any earlier rumble. */
@@ -131,48 +136,45 @@ export class GamepadInput {
     // Read even if the game did not, so that the next frame's changes are
     // measured from now.
     this.#read();
-    this.#buttons.endFrame();
-    this.#current = false;
+    this.core.end_pad_frame();
   }
 
-  /** The pad as it was when first read this frame. */
+  #button(button: PadButton, state: State): boolean {
+    this.#read();
+    return !this.engineGone.aborted && this.core.pad_button_state(BUTTONS[button], state);
+  }
+
+  /** Gives the core the pads as they are, once a frame. */
   #read(): Gamepad | null {
-    if (this.#current) return this.#pad;
-    this.#current = true;
-
+    if (this.engineGone.aborted) return null;
+    if (!this.core.pad_needs_read()) return this.#pad;
     const pads = connectedPads();
-    const held = (pad: Gamepad) => pad.buttons.some((b) => b.pressed);
-    let pad = pads.find((p) => p.index === this.#pad?.index);
-    // Move to another pad when it is used and this one is not.
-    if (!pad || !held(pad)) {
-      pad = pads.find(held) ?? pad ?? pads.find((p) => p.mapping === "standard") ?? pads[0];
-    }
-    if (pad?.index !== this.#pad?.index) this.#buttons.releaseAll();
-    this.#pad = pad ?? null;
-    for (const name of NAMES) {
-      this.#buttons.set(name, pad?.buttons[BUTTONS[name]]?.pressed ?? false);
-    }
-    return this.#pad;
+    const chosen = this.core.pad_choose(
+      Uint32Array.from(pads, (pad) => pad.index),
+      Uint8Array.from(pads, (pad) => Number(pad.buttons.some((b) => b.pressed))),
+      Uint8Array.from(pads, (pad) => Number(pad.mapping === "standard")),
+    );
+    const pad = pads[chosen] ?? null;
+    this.core.pad_read(
+      pad?.index ?? -1,
+      Float64Array.from(pad?.buttons ?? [], (b) => b.value),
+      Uint8Array.from(pad?.buttons ?? [], (b) => Number(b.pressed)),
+      Float64Array.from(pad?.axes ?? []),
+    );
+    this.#pad = pad;
+    return pad;
   }
 
-  #trigger(index: number): number {
-    const button = this.#read()?.buttons[index];
-    if (!button) return 0;
-    // Chrome on macOS cannot read a DualShock 3's trigger pressure, and reports
-    // exactly halfway whether or not it is touched. A real reading practically
-    // never lands exactly there, so go by whether it is pressed.
-    if (button.value === 0.5) return button.pressed ? 1 : 0;
-    return clamp(button.value);
+  #trigger(button: number): number {
+    this.#read();
+    return this.engineGone.aborted ? 0 : this.core.pad_trigger(button);
   }
 
-  #stick(first: number): { x: number; y: number } {
-    const axes = this.#read()?.axes;
-    const [x, y]: Vec2 = [axes?.[first] ?? 0, axes?.[first + 1] ?? 0];
-    const length = Math.hypot(x, y);
-    // The dead zone is round, so that diagonals are not cut off sooner.
-    if (!(length > this.#deadZone)) return { x: 0, y: 0 };
-    const scale = Math.min(1, (length - this.#deadZone) / (1 - this.#deadZone)) / length;
-    return { x: x * scale, y: y * scale };
+  #stick(firstAxis: number): { x: number; y: number } {
+    this.#read();
+    if (this.engineGone.aborted) return { x: 0, y: 0 };
+    const [x, y] = this.core.pad_stick(firstAxis);
+    return { x: x!, y: y! };
   }
 }
 

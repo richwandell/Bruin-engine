@@ -562,3 +562,28 @@ fn damage(document: Value, bin: Vec<u8>) {
         }
     }
 }
+
+#[test]
+fn only_relative_and_data_references_are_followed() {
+    for fine in [
+        "tree.bin",
+        "textures/a b.png",
+        "../up.png",
+        "/rooted.bin",
+        "DATA:image/png;base64,AA==",
+    ] {
+        assert!(check_uri(fine).is_ok(), "{fine}");
+    }
+    for bad in [
+        "http://example.com/a.bin",
+        "https:a",
+        "file:///etc/passwd",
+        "C:\\a.bin",
+        "javascript:alert(1)",
+        "//example.com/a",
+        "\\\\server\\share",
+        "/\\example.com",
+    ] {
+        assert!(check_uri(bad).is_err(), "{bad}");
+    }
+}
