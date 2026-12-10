@@ -3,7 +3,7 @@
 // The bundle goes to <game folder>/build/native, and `--no-run` stops there.
 
 import { spawnSync } from "node:child_process";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { build, resolveConfig } from "vite";
 import { root, run } from "./run.mjs";
 
@@ -44,7 +44,7 @@ if (!rest.includes("--no-run")) {
   const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
   const done = spawnSync(
     join(target, "release", process.platform === "win32" ? "bruin-native.exe" : "bruin-native"),
-    [join(out, "game.js"), "--assets", publicDir, ...rest.filter((arg) => arg !== "--")],
+    [join(out, "game.js"), "--assets", publicDir, "--title", basename(game), ...rest.filter((arg) => arg !== "--")],
     { stdio: "inherit" },
   );
   process.exit(done.status ?? 1);

@@ -2,12 +2,17 @@
 //!
 //! `bruin-native <game.js> --assets <folder> [--title <text>]`
 //! `[--frames <count>] [--screenshot <file.png>] [--press <KeyW,Space>]`
+//! `[--data <folder>] [--mute]`
 //!
 //! `--frames` quits after that many, failing if anything went uncaught, which
 //! with `--screenshot` and `--press` is how a game is checked.
 
 mod app;
+mod audio;
 mod js;
+mod mp4;
+mod pads;
+mod storage;
 mod surface;
 
 use std::path::PathBuf;
@@ -39,6 +44,9 @@ pub struct Options {
     pub screenshot: Option<PathBuf>,
     /// Keys held down throughout.
     pub press: Vec<String>,
+    /// Where saves go, if not the usual place for `title`.
+    pub data: Option<PathBuf>,
+    pub mute: bool,
 }
 
 impl Options {
@@ -52,6 +60,8 @@ impl Options {
             match arg.as_str() {
                 "--assets" => options.assets = value()?.into(),
                 "--title" => options.title = value()?,
+                "--data" => options.data = Some(value()?.into()),
+                "--mute" => options.mute = true,
                 "--screenshot" => options.screenshot = Some(value()?.into()),
                 "--press" => options.press = value()?.split(',').map(str::to_owned).collect(),
                 "--frames" => {

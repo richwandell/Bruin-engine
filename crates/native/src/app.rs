@@ -5,6 +5,7 @@ use crate::surface::Window;
 use crate::Options;
 use rquickjs::TypedArray;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{
@@ -16,12 +17,16 @@ use winit::window::{WindowAttributes, WindowId};
 
 /// Frames to wait for a screenshot, which bgfx hands over a little late.
 const CAPTURE_FRAMES: u32 = 5;
+/// The display sets the pace of a game that is drawing. This holds back one
+/// that is not, or whose window is hidden, from spinning as fast as it can.
+const SHORTEST_FRAME: Duration = Duration::from_millis(4);
 
 struct App {
     options: Options,
     window: Option<Arc<winit::window::Window>>,
     game: Option<Game>,
     frame: u32,
+    last_frame: Instant,
     pointer: Option<(f64, f64)>,
     /// The mouse buttons held, as `MouseEvent.buttons`.
     buttons: u32,
@@ -36,6 +41,7 @@ pub fn run(options: Options) -> Result<(), String> {
         window: None,
         game: None,
         frame: 0,
+        last_frame: Instant::now(),
         pointer: None,
         buttons: 0,
         outcome: Ok(()),
@@ -63,6 +69,9 @@ impl App {
             window: Window::new(window.clone()),
             assets: self.options.assets.clone(),
             bundle: bundle.parent().unwrap_or(bundle).to_owned(),
+            data: (self.options.data.clone())
+                .unwrap_or_else(|| crate::storage::folder(&self.options.title)),
+            mute: self.options.mute,
         };
         // The game reads the window's size as it starts.
         let sized = Game::start(host, "game.js", source, |game| self.resized(game))
@@ -99,6 +108,8 @@ impl App {
     }
 
     fn redraw(&mut self, events: &ActiveEventLoop) {
+        std::thread::sleep(SHORTEST_FRAME.saturating_sub(self.last_frame.elapsed()));
+        self.last_frame = Instant::now();
         let Some(game) = &self.game else { return };
         self.frame += 1;
         let wanted = self.options.frames;

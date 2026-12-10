@@ -18,8 +18,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use crate::surface::Window;
+use crate::{audio, pads, storage};
 
 const PRELUDE: &str = include_str!("prelude.js");
+const AUDIO: &str = include_str!("audio.js");
 const WASM_STAND_IN: &str = include_str!(concat!(env!("OUT_DIR"), "/bruin_wasm.js"));
 
 // ----- what is kept on this side -------------------------------------------
@@ -253,6 +255,9 @@ pub struct Host {
     pub assets: PathBuf,
     /// Where the bundle is, for the files it was built with.
     pub bundle: PathBuf,
+    /// Where saves are kept.
+    pub data: PathBuf,
+    pub mute: bool,
 }
 
 /// The file an `app:/` URL names, which cannot lie outside the two folders.
@@ -391,6 +396,10 @@ fn install<'js>(ctx: &Ctx<'js>, host: Rc<Host>, failed: Rc<Cell<bool>>) -> Resul
     // For what the prelude catches so that the rest can carry on.
     function!("failed", move || failed.set(true));
 
+    audio::install(ctx, &object_, host.mute)?;
+    pads::install(ctx, &object_)?;
+    storage::install(ctx, &object_, host.data.clone())?;
+
     ctx.globals().set("__host", object_)
 }
 
@@ -439,7 +448,8 @@ impl Game {
         let context = Context::full(&runtime)?;
         context.with(|ctx| -> Result<()> {
             install(&ctx, Rc::new(host), failed.clone())?;
-            ctx.eval::<(), _>(PRELUDE)
+            ctx.eval::<(), _>(PRELUDE)?;
+            ctx.eval::<(), _>(AUDIO)
         })?;
         let game = Game {
             _runtime: runtime,

@@ -20,14 +20,19 @@ ships.
 | --- | --- |
 | `build.rs` | Writes the bindings and `bruin:wasm` from the source of `bruin-api` |
 | `src/js.rs` | QuickJS, argument conversion, the host functions |
-| `src/prelude.js` | The browser the SDK and a game expect: events, frames, `fetch`, `URL`, `Blob` and so on |
+| `src/prelude.js` | The browser the SDK and a game expect: events, frames, `fetch`, `URL`, `Blob`, `localStorage`, gamepads and so on |
+| `src/audio.rs`, `src/audio.js` | Web Audio, on the `web-audio-api` crate |
+| `src/pads.rs` | Gamepads (`gilrs`), laid out as a browser's standard mapping |
+| `src/storage.rs` | Where `localStorage` is kept |
+| `src/mp4.rs` | Makes sound that Chrome recorded readable by the decoder |
 | `src/app.rs` | The window, and its events turned into DOM events |
 | `src/surface.rs` | The window as a surface for the renderer |
 | `src/main.rs` | Command line |
 
 Options, after the bundle: `--assets <folder>`, `--title <text>`,
 `--frames <count>` (then quit, failing if anything went uncaught),
-`--screenshot <file.png>` and `--press <KeyW,Space>`. From the build script,
+`--screenshot <file.png>`, `--press <KeyW,Space>`, `--mute` (no sound, though
+audio time still passes) and `--data <folder>` (saves). From the build script,
 put them after `--`.
 
 ## Bindings
@@ -46,8 +51,25 @@ and gets an `Argument` or `Give` implementation in `src/js.rs`. What is in
 - Only add to `prelude.js` what the SDK or a game uses.
 - Anything thrown and not caught is printed and fails a `--frames` run.
 
+## Sound, saving and gamepads
+
+- Games use Web Audio and `localStorage` as in a browser, so they need no
+  changes. Only the nodes that games and the SDK use exist: gain, oscillator,
+  biquad filter, buffer source and the output. Add others to `audio.rs` and
+  `audio.js` when one is needed. No click is needed before sound plays.
+- Saves are in `~/Library/Application Support/Bruin/<title>/storage.json`; the
+  build script uses the game folder's name as the title.
+- Rumble does not work: `gilrs` cannot drive it on macOS.
+
+## Speed of game code
+
+QuickJS has no compiler to machine code. Measured before this crate was written
+(December 2026, Apple Silicon), updating 100 actors in plain script took 0.75 ms
+against 0.065 ms in Chrome's V8, about 12 times slower, while 3,000 calls into
+the engine took about 0.22 ms. Games that leave heavy work to the engine are
+fine; much logic in TypeScript will be felt.
+
 ## Not there yet
 
-Gamepads, sound (`AudioContext`, so a face capture with sound fails), saving
-(`localStorage`), a browser canvas for painting textures, workers, network
-requests, and packaging as an app to hand to someone.
+A browser canvas for painting textures, rumble, workers, network requests, and
+packaging as an app to hand to someone.

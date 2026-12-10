@@ -172,7 +172,20 @@
   globalThis.window = globalThis.self = globalThis;
   globalThis.document = document;
   globalThis.devicePixelRatio = 1;
-  globalThis.navigator = { userAgent: "Bruin", getGamepads: () => [] };
+  globalThis.navigator = {
+    userAgent: "Bruin",
+    // Nothing here waits for a click before it is allowed.
+    userActivation: { hasBeenActive: true, isActive: true },
+    getGamepads: () =>
+      host.gamepads().map(({ index, id, standard, buttons, axes }) => ({
+        index,
+        id,
+        axes,
+        connected: true,
+        mapping: standard ? "standard" : "",
+        buttons: buttons.map((value) => ({ value, pressed: value > 0.1 })),
+      })),
+  };
 
   const observers = new Set();
   globalThis.ResizeObserver = class ResizeObserver {
@@ -322,6 +335,40 @@
       text: () => blob.text(),
       json: async () => JSON.parse(await blob.text()),
     };
+  };
+
+  // ----- saving -------------------------------------------------------------
+
+  let saved;
+  const kept = () => {
+    if (saved === undefined) {
+      try {
+        saved = new Map(Object.entries(JSON.parse(host.storageRead() || "{}")));
+      } catch {
+        console.warn("the saved data could not be read, so it starts empty");
+        saved = new Map();
+      }
+    }
+    return saved;
+  };
+  const keep = () => host.storageWrite(JSON.stringify(Object.fromEntries(kept())));
+  globalThis.localStorage = {
+    getItem: (key) => kept().get(String(key)) ?? null,
+    setItem(key, value) {
+      kept().set(String(key), String(value));
+      keep();
+    },
+    removeItem(key) {
+      if (kept().delete(String(key))) keep();
+    },
+    clear() {
+      kept().clear();
+      keep();
+    },
+    key: (index) => [...kept().keys()][index] ?? null,
+    get length() {
+      return kept().size;
+    },
   };
 
   globalThis.__drop = ({ name, bytes }) => {
