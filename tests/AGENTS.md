@@ -9,6 +9,7 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 | `fixtures.mjs` | Small generated models with predictable renderings |
 | `sdk.test.mjs` | Math, geometry, mesh builder and the `SCENES.md` example through the wasm module, in Node |
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
+| `native.mjs` | Runs Orb Collector in the native app and checks its screenshot and where the player got to. macOS, and opens a window |
 | `studio.mjs` | Drives Bruin Studio with a pretend project folder and camera |
 | `studio.test.mjs` | The studio's recording, path and rotation logic, in Node |
 | `assets.test.mjs` | `sdk/bin/assets.mjs` (`bruin-assets`), with a folder standing in for S3 |
@@ -23,7 +24,8 @@ npm run test:sdk                  # builds the SDK (after build:wasm), then *.te
 node tests/smoke.mjs --dev        # against the vite dev server
 node tests/samples.mjs path/to/models   # after npm run build
 npm run test:studio               # builds the studio, then studio.mjs (needs build:wasm)
-npm test                          # Rust, browser, Node and studio tests
+npm run test:native               # builds the SDK, then native.mjs (needs build:wasm once)
+npm test                          # Rust, browser, Node, studio and native tests
 ```
 
 Needs an installed Google Chrome, or set `CHROME_PATH`.

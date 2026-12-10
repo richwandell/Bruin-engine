@@ -1,0 +1,19 @@
+[package]
+name = "bruin-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bruin-api = { path = "../api" }
+bruin-render = { path = "../render" }
+bytemuck = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+raw-window-handle = "0.6"
+rquickjs = { version = "0.15", features = ["loader"] }
+web-sys = { version = "0.3", features = ["ImageBitmap"] }
+winit = "0.30"
+
+[build-dependencies]
+quote = "1"
+syn = { version = "2", features = ["full"] }

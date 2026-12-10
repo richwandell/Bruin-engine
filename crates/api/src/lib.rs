@@ -13,6 +13,7 @@ mod helpers;
 mod render;
 
 pub use error::Error;
+pub use helpers::*;
 pub use render::{PostSettings, Renderer, Sampling, Stats, TextureSource, Wrap};
 
 use bruin_core::animation::PlayOptions;
@@ -147,6 +148,13 @@ pub fn model_buffer_uris(file: &[u8]) -> Result<Vec<String>, Error> {
 /// A parsed glTF model, not yet part of any engine.
 #[wasm_bindgen]
 pub struct ModelData(Model);
+
+impl ModelData {
+    /// `buffers` holds the contents of each of [`model_buffer_uris`].
+    pub fn from_buffers(file: &[u8], buffers: &[Vec<u8>]) -> Result<ModelData, Error> {
+        model::load(file, buffers).map(ModelData).map_err(error)
+    }
+}
 
 #[wasm_bindgen]
 impl ModelData {

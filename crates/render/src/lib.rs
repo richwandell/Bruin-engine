@@ -3,6 +3,8 @@
 //!
 //! One program has one bgfx, so there can be one `BgfxRenderer` at a time.
 
+#[cfg(not(target_os = "emscripten"))]
+mod capture;
 mod ffi;
 mod mesh;
 mod overlay;
@@ -15,6 +17,9 @@ mod uniforms;
 mod shaders {
     include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
 }
+
+#[cfg(not(target_os = "emscripten"))]
+pub use capture::{request_screenshot, take_screenshot, Screenshot};
 
 use bruin_api::{PostSettings, Renderer, Sampling, Stats, TextureSource};
 use bruin_core::arena::Arena;
@@ -61,6 +66,10 @@ impl Device {
             bgfx_init_ctor(&mut init);
             init.swapChain = swap_chain(window, width, height);
             init.reset = flags;
+            #[cfg(not(target_os = "emscripten"))]
+            {
+                init.callback = capture::callbacks();
+            }
             // Instances, particles and the interface all pass through here.
             init.limits.minTransientVbSize = 32 << 20;
             bgfx_init(&init)

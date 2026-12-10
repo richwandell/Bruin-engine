@@ -15,11 +15,7 @@ const JUMP_SPEED = 6.5;
 const ARENA = 18;
 const COINS = 12;
 
-const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const scoreText = element("score");
-const statsText = element("stats");
-
-const engine = await Engine.create(element<HTMLCanvasElement>("game"));
+const engine = await Engine.create(document.getElementById("game") as HTMLCanvasElement);
 engine.gravity = [0, -16, 0];
 engine.environment
   .setBackground("#27324a")
@@ -79,6 +75,42 @@ const materials = {
     doubleSided: true,
   }),
 };
+
+// ----- what is written over the game ---------------------------------------
+
+// Drawn by the engine, so that it is there in the browser and natively alike.
+const [regular, bold] = await Promise.all([
+  engine.ui.loadFont("regular"),
+  engine.ui.loadFont("bold"),
+]);
+const hud = { score: "", stats: "", message: "" };
+const HELP = [
+  "WASD / arrows: roll · Space: jump · R: restart",
+  "Drag: orbit · Scroll: zoom · Click: shove a crate",
+  "Drop a .glb file here to add it to the game",
+].join("\n");
+
+function panel(x: number, y: number, width: number, height: number) {
+  engine.ui.box({ x, y, width, height, color: "#000000", opacity: 0.45, radius: 8 });
+}
+
+function drawHud() {
+  const { ui } = engine;
+  const text = { font: regular, size: 14, maxWidth: 480 };
+  const title = { font: bold, size: 20, maxWidth: 480 };
+  const body = hud.message ? `${HELP}\n${hud.message}` : HELP;
+  const head = ui.measure(hud.score, title);
+  const rest = ui.measure(body, text);
+  panel(12, 12, Math.max(head.width, rest.width) + 28, head.height + rest.height + 20);
+  ui.text(hud.score, { ...title, x: 26, y: 20, color: "#eeeeff" });
+  ui.text(body, { ...text, x: 26, y: 22 + head.height, color: "#eeeeff" });
+
+  if (!hud.stats) return;
+  const { width, height } = ui.measure(hud.stats, text);
+  const left = ui.width - width - 40;
+  panel(left, 12, width + 28, height + 16);
+  ui.text(hud.stats, { ...text, x: left + 14, y: 20, color: "#eeeeff" });
+}
 
 // ----- level ---------------------------------------------------------------
 
@@ -232,9 +264,9 @@ function showScore(level: Level) {
   if (level.collected === COINS) {
     level.finished = true;
     const seconds = (performance.now() - level.startTime) / 1000;
-    scoreText.textContent = `All collected in ${seconds.toFixed(1)}s! Press R to play again`;
+    hud.score = `All collected in ${seconds.toFixed(1)}s! Press R to play again`;
   } else {
-    scoreText.textContent = `Coins: ${level.collected} / ${COINS}`;
+    hud.score = `Coins: ${level.collected} / ${COINS}`;
   }
 }
 
@@ -335,11 +367,9 @@ function shove() {
 
 // ----- drag and drop your own models ---------------------------------------
 
-const messageText = element("message");
-
 /** Loads a model and stands it in front of the player, three units across. */
 async function addModel(file: File) {
-  messageText.textContent = `Loading ${file.name}…`;
+  hud.message = `Loading ${file.name}…`;
   try {
     const model = await engine.loadModel(file);
     const { size, center, min } = model.bounds;
@@ -357,9 +387,9 @@ async function addModel(file: File) {
     if (firstClip) instance.animator?.play(firstClip);
     level.root.push(anchor);
     level.dropped.push(model);
-    messageText.textContent = [`Added ${file.name}`, ...model.warnings].join(" · ");
+    hud.message = [`Added ${file.name}`, ...model.warnings].join(" · ");
   } catch (error) {
-    messageText.textContent = error instanceof Error ? error.message : String(error);
+    hud.message = error instanceof Error ? error.message : String(error);
   }
 }
 
@@ -386,18 +416,20 @@ engine.run(({ dt, time }) => {
   statsTimer += dt;
   if (statsTimer >= 0.5) {
     const { drawCalls, triangles, entities } = engine.stats;
-    statsText.textContent =
+    hud.stats =
       `${Math.round(frames / statsTimer)} fps · ${drawCalls} draws · ` +
       `${triangles.toLocaleString()} tris · ${entities} entities`;
     frames = 0;
     statsTimer = 0;
   }
+  drawHud();
 });
 
 // Handy in the browser console, and used by the smoke test.
 Object.assign(window, {
   game: {
     engine,
+    hud,
     get level() {
       return level;
     },

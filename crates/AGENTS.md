@@ -6,6 +6,7 @@
 | [api](api/AGENTS.md) | `bruin-api` | The calls TypeScript makes, for any renderer |
 | [render](render/AGENTS.md) | `bruin-render` | The renderer, on bgfx |
 | [web](web/AGENTS.md) | `bruin-wasm` | The browser build |
+| [native](native/AGENTS.md) | `bruin-native` | The app that runs games without a browser, in QuickJS |
 
 Games do not need these: they use the TypeScript API in
 [../sdk/AGENTS.md](../sdk/AGENTS.md).
@@ -17,8 +18,8 @@ Games do not need these: they use the TypeScript API in
   than touching something else.
 - Mostly numbers and typed arrays cross the wasm boundary during a frame. Key
   codes cross as strings when input is polled.
-- Logic goes in `core`; `api` only translates calls, `render` only draws and
-  `web` only joins them to the browser. `core` must not depend on anything
+- Logic goes in `core`; `api` only translates calls, `render` only draws, and
+  `web` and `native` only join them to where they run. `core` must not depend on anything
   browser specific.
 - Rust is for speed and for building on other platforms later, so behavior
   belongs in `core` even when it would be easy to write in the SDK. TypeScript

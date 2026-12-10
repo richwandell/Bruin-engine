@@ -40,7 +40,6 @@ try {
   });
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => window.game?.engine, undefined, { timeout: 15000 });
-  await page.addStyleTag({ content: ".panel { display: none }" });
   await page.evaluate(() => {
     const { engine } = window.game;
     engine.stop();

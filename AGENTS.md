@@ -1,7 +1,7 @@
 # Bruin
 
 Bruin is a small 3D game engine written in Rust, compiled to WebAssembly and rendering
-with bgfx on WebGL2. **Games are written in TypeScript** against the `bruin-engine`
+with bgfx on WebGL2, or natively. **Games are written in TypeScript** against the `bruin-engine`
 package in `sdk/`. Building a game does not require touching any Rust.
 
 ## Where to look
@@ -17,6 +17,7 @@ package in `sdk/`. Building a game does not require touching any Rust.
 | Change what TypeScript calls in the engine | [crates/api/AGENTS.md](crates/api/AGENTS.md) |
 | Change rendering or shaders | [crates/render/AGENTS.md](crates/render/AGENTS.md) |
 | Change how the browser build is made | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
+| Run games without a browser | [crates/native/AGENTS.md](crates/native/AGENTS.md) |
 | Test an engine change | [tests/AGENTS.md](tests/AGENTS.md) |
 | Look at a game's scenes and models, or record face capture | [studio/AGENTS.md](studio/AGENTS.md) |
 | Build scripts and generated models | [scripts/AGENTS.md](scripts/AGENTS.md) |
@@ -34,6 +35,7 @@ npm run build:sdk    # sdk/src -> sdk/dist
 npm run build        # both, plus every demo
 npm run dev          # build and serve Orb Collector (also dev:orbs, dev:character,
                      # dev:courtyard, dev:studio)
+npm run native:orbs  # Orb Collector in the native app (macOS)
 npm test             # Rust tests, then browser tests
 ```
 

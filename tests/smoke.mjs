@@ -150,7 +150,7 @@ try {
       timeout: 3000,
     });
     assert.equal(await page.evaluate(() => window.game.level.collected), 1);
-    assert.match(await page.textContent("#score"), /Coins: 1 \/ 12/);
+    assert.match(await page.evaluate(() => window.game.hud.score), /Coins: 1 \/ 12/);
   });
 
   await check("clicking a crate picks and shoves it", async () => {
@@ -1888,9 +1888,7 @@ try {
       transfer.items.add(new File([new Uint8Array(data)], "mine.glb"));
       window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, cancelable: true }));
     }, bytes);
-    await page.waitForFunction(() =>
-      document.getElementById("message").textContent.startsWith("Added mine.glb"),
-    );
+    await page.waitForFunction(() => window.game.hud.message.startsWith("Added mine.glb"));
     await page.waitForTimeout(100);
     const after = await page.evaluate(() => window.game.engine.stats.entities);
     assert.ok(after > before + 3, `${before} -> ${after} entities`);

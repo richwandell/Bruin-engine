@@ -19,6 +19,9 @@ offers the same calls.
 
 - A call here must work without a browser. One that takes or returns something
   only a browser has goes in `browser.rs`.
+- The native app's bindings are generated from `lib.rs`, `controls.rs` and
+  `helpers.rs` ([../native](../native/AGENTS.md)). Run `npm run test:native`
+  after adding a call.
 - Return `Error` for bad calls; do not panic. `JsError` cannot be made outside
   wasm, which is why it is not used.
 - Logic goes in `core`. These calls only translate.

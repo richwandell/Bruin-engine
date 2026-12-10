@@ -33,7 +33,8 @@ Larger games live outside this repository, if present:
 
 ## Shape of a demo
 
-`index.html` (canvas and HTML HUD), `src/main.ts`, `public/models/` (served at
+`index.html` (the canvas, and any HTML HUD; Orb Collector draws its own with
+`engine.ui`, so that it also runs natively), `src/main.ts`, `public/models/` (served at
 `models/...`), `package.json` depending on `"bruin-engine": "*"`, a
 `tsconfig.json` extending `../tsconfig.base.json`, and a `vite.config.js` that
 excludes `bruin-engine` from `optimizeDeps`.

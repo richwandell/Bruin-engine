@@ -19,6 +19,7 @@ native `cargo test` or `cargo clippy` builds this crate too.
 | `post.rs` | Offscreen targets, bloom chain and the final pass |
 | `overlay.rs` | The interface pass |
 | `tracer.rs` | Data textures holding the ray traced scene |
+| `capture.rs` | Screenshots, in native builds |
 | `ffi.rs` | The bindings, and handle types that free what they hold |
 
 `shaders/` is in bgfx's `.sc` dialect of GLSL. A `.sh` file is included by

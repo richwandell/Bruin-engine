@@ -292,3 +292,24 @@ pub fn menu_next(focused: i32, step: i32, count: u32) -> i32 {
     let focused = usize::try_from(focused).ok();
     input::MenuCursor::next(focused, step, count as usize).map_or(-1, |i| i as i32)
 }
+
+/// The lines of `polygon` outside the `cutters` that `keep(x, z)` wants, asked
+/// about the middle of every piece. Each is its number of points, then them.
+pub fn trim_lines(
+    polygon: &[f64],
+    cutters: &[f64],
+    cutter_lengths: &[u32],
+    mut keep: impl FnMut(f64, f64) -> bool,
+) -> Vec<f64> {
+    let lines = outline::trim(
+        &points(polygon),
+        &outlines(cutters, cutter_lengths),
+        |middle| keep(middle.x, middle.y),
+    );
+    let mut out = Vec::new();
+    for line in lines {
+        out.push(line.len() as f64);
+        out.extend(line.iter().flat_map(|p| p.to_array()));
+    }
+    out
+}

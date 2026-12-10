@@ -1,12 +1,10 @@
 //! The few calls that take or return something only a browser has. A host
 //! without one offers its own versions of these.
 
-use bruin_core::model;
-use bruin_core::outline;
 use wasm_bindgen::prelude::*;
 use web_sys::ImageBitmap;
 
-use crate::helpers::{outlines, points};
+use crate::helpers::trim_lines;
 use crate::{error, sampling, Engine, Error, ModelData, TextureSource};
 
 #[wasm_bindgen]
@@ -16,7 +14,7 @@ impl ModelData {
     pub fn new(file: &[u8], buffers: Vec<js_sys::Uint8Array>) -> Result<ModelData, Error> {
         console_error_panic_hook::set_once();
         let buffers: Vec<Vec<u8>> = buffers.iter().map(|b| b.to_vec()).collect();
-        model::load(file, &buffers).map(ModelData).map_err(error)
+        ModelData::from_buffers(file, &buffers)
     }
 }
 
@@ -57,29 +55,20 @@ pub fn trim_outline(
     keep: &js_sys::Function,
 ) -> Result<Vec<f64>, JsValue> {
     let mut thrown = None;
-    let lines = outline::trim(
-        &points(polygon),
-        &outlines(cutters, cutter_lengths),
-        |middle| {
-            if thrown.is_some() {
-                return false;
+    let lines = trim_lines(polygon, cutters, cutter_lengths, |x, z| {
+        if thrown.is_some() {
+            return false;
+        }
+        match keep.call2(&JsValue::NULL, &x.into(), &z.into()) {
+            Ok(answer) => answer.is_truthy(),
+            Err(error) => {
+                thrown = Some(error);
+                false
             }
-            match keep.call2(&JsValue::NULL, &middle.x.into(), &middle.y.into()) {
-                Ok(answer) => answer.is_truthy(),
-                Err(error) => {
-                    thrown = Some(error);
-                    false
-                }
-            }
-        },
-    );
-    if let Some(error) = thrown {
-        return Err(error);
+        }
+    });
+    match thrown {
+        Some(error) => Err(error),
+        None => Ok(lines),
     }
-    let mut out = Vec::new();
-    for line in lines {
-        out.push(line.len() as f64);
-        out.extend(line.iter().flat_map(|p| p.to_array()));
-    }
-    Ok(out)
 }
