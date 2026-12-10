@@ -213,6 +213,8 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
 
 **Objects and memory**
 
+- One engine draws at a time: `destroy()` it before creating another, even on
+  another canvas.
 - Vector getters return copies. Write `e.position = [1, 2, 3]`;
   `e.position[0] = 1` does nothing. The same goes for `velocity` and the camera.
 - Using a destroyed entity throws; check `alive` if it may be gone.

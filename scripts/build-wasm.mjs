@@ -15,10 +15,6 @@ const target = "wasm32-unknown-emscripten";
 const built = join(resolve(root, process.env.CARGO_TARGET_DIR || "target"), target);
 const types = join(built, "bruin_engine.d.ts");
 
-// While the bgfx renderer is being brought up to match the WebGL2 one, it is
-// built only when asked for.
-const bgfx = process.env.BRUIN_RENDERER === "bgfx";
-
 const link = [
   "-sWASM_BINDGEN",
   "-Wno-experimental",
@@ -31,23 +27,19 @@ const link = [
   "-sSTACK_SIZE=2MB",
   "--emit-tsd",
   types,
-  ...(bgfx
-    ? [
-        "-sMIN_WEBGL_VERSION=2",
-        "-sMAX_WEBGL_VERSION=2",
-        "-sFULL_ES3",
-        // bgfx is C++.
-        "-sDEFAULT_TO_CXX",
-        // How the wrapper tells bgfx which canvas to draw into.
-        "-sEXPORTED_RUNTIME_METHODS=specialHTMLTargets",
-      ]
-    : []),
+  // The renderer is bgfx, on WebGL2.
+  "-sMIN_WEBGL_VERSION=2",
+  "-sMAX_WEBGL_VERSION=2",
+  "-sFULL_ES3",
+  // bgfx is C++.
+  "-sDEFAULT_TO_CXX",
+  // How the wrapper tells bgfx which canvas to draw into.
+  "-sEXPORTED_RUNTIME_METHODS=specialHTMLTargets",
 ];
 run(
   "cargo",
   [
     "rustc", "--release", "--target", target, "-p", "bruin-wasm", "--bin", "bruin_engine",
-    ...(bgfx ? ["--features", "bgfx"] : []),
     "--", ...link.flatMap((flag) => ["-C", `link-arg=${flag}`]),
   ],
   {
@@ -98,12 +90,12 @@ export default async function init(input) {
   }
   const loaded = await factory(options);
   ({ ${names.join(", ")} } = loaded);
-${bgfx ? `  const create = create_engine;
+  const create = create_engine;
   create_engine = (canvas, antialias) => {
     loaded.specialHTMLTargets["!bruin"] = canvas;
     return create(canvas, antialias);
   };
-` : ""}}
+}
 `);
 
 writeFileSync(join(out, "bruin_wasm.d.ts"), `// Written by scripts/build-wasm.mjs.

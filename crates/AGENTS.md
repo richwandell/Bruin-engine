@@ -4,8 +4,8 @@
 | --- | --- | --- |
 | [core](core/AGENTS.md) | `bruin-core` | Platform independent logic, testable natively |
 | [api](api/AGENTS.md) | `bruin-api` | The calls TypeScript makes, for any renderer |
-| [web](web/AGENTS.md) | `bruin-wasm` | The browser build: WebGL2 renderer and shaders |
-| [render](render/AGENTS.md) | `bruin-render` | The bgfx renderer that is to replace it |
+| [render](render/AGENTS.md) | `bruin-render` | The renderer, on bgfx |
+| [web](web/AGENTS.md) | `bruin-wasm` | The browser build |
 
 Games do not need these: they use the TypeScript API in
 [../sdk/AGENTS.md](../sdk/AGENTS.md).
@@ -17,8 +17,9 @@ Games do not need these: they use the TypeScript API in
   than touching something else.
 - Mostly numbers and typed arrays cross the wasm boundary during a frame. Key
   codes cross as strings when input is polled.
-- Logic goes in `core`; `api` only translates calls, and `web` and `render` only
-  draw. `core` must not depend on anything browser specific.
+- Logic goes in `core`; `api` only translates calls, `render` only draws and
+  `web` only joins them to the browser. `core` must not depend on anything
+  browser specific.
 - Rust is for speed and for building on other platforms later, so behavior
   belongs in `core` even when it would be easy to write in the SDK. TypeScript
   holds only wrappers, what a browser alone can do (events, the gamepad API,
@@ -31,8 +32,7 @@ Games do not need these: they use the TypeScript API in
 ## Adding a feature
 
 1. Implement and test it in `core` (`npm run test:rust`).
-2. Expose it in `api/src/lib.rs`; if visible, draw it in both renderers
-   (`web/src/renderer.rs` and `render/src/passes.rs`).
+2. Expose it in `api/src/lib.rs`; draw it in `render/src/passes.rs` if visible.
 3. Wrap it in `sdk/src` and export it from `sdk/src/index.ts`.
 4. `npm run build`, add a browser check in `tests/smoke.mjs`, run `npm test`.
 5. Update the README and the relevant `AGENTS.md`.

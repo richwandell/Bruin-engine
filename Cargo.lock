@@ -106,12 +106,9 @@ name = "bruin-wasm"
 version = "0.1.0"
 dependencies = [
  "bruin-api",
- "bruin-core",
  "bruin-render",
- "bytemuck",
  "console_error_panic_hook",
  "js-sys",
- "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]

@@ -6,7 +6,7 @@
 # Bruin
 
 Bruin is a small 3D game engine written in Rust, compiled to WebAssembly,
-rendering with WebGL2. Games are written in TypeScript.
+rendering with [bgfx](https://github.com/bkaradzic/bgfx) on WebGL2. Games are written in TypeScript.
 
 ## Quick start
 
@@ -527,8 +527,8 @@ Two things worth knowing:
 | --- | --- |
 | `crates/core` | Platform independent Rust: scene graph, geometry, scene files, face performances, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/api` | The calls the TypeScript API makes, independent of how they are drawn |
-| `crates/web` | The browser build: WebGL2 renderer and shaders |
-| `crates/render` | A [bgfx](https://github.com/bkaradzic/bgfx) renderer that is to replace it, built with `BRUIN_RENDERER=bgfx` |
+| `crates/render` | The renderer and its shaders, on bgfx |
+| `crates/web` | The browser build |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |

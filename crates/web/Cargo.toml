@@ -8,18 +8,11 @@ license.workspace = true
 # Linked into the program in src/bin, which is what Emscripten builds.
 crate-type = ["rlib"]
 
-[features]
-# Draws with bgfx rather than the WebGL2 renderer. For `build-wasm.mjs`.
-bgfx = ["dep:bruin-render"]
-
 [dependencies]
-bruin-render = { path = "../render", optional = true }
+bruin-render = { path = "../render" }
 bruin-api = { path = "../api" }
-bruin-core = { path = "../core" }
-bytemuck = "1"
 console_error_panic_hook = "0.1"
 js-sys = "0.3"
-serde_json = "1"
 # Must match the wasm-bindgen CLI version installed by scripts/setup.mjs.
 wasm-bindgen = "=0.2.130"
 
@@ -30,12 +23,6 @@ features = [
   "ImageBitmap",
   "OffscreenCanvas",
   "WebGl2RenderingContext",
-  "WebGlBuffer",
   "WebGlFramebuffer",
-  "WebGlProgram",
-  "WebGlRenderbuffer",
-  "WebGlShader",
   "WebGlTexture",
-  "WebGlUniformLocation",
-  "WebGlVertexArrayObject",
 ]

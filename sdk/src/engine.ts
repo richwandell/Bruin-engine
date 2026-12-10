@@ -205,7 +205,10 @@ export class Engine {
   #resizeObserver?: ResizeObserver;
   #abort = new AbortController();
 
-  /** Loads the wasm module and creates an engine drawing into `canvas`. */
+  /**
+   * Loads the wasm module and creates an engine drawing into `canvas`. Only one
+   * can draw at a time: `destroy` it before creating another.
+   */
   static async create(canvas: HTMLCanvasElement, options: EngineOptions = {}): Promise<Engine> {
     await loadBruin(options.wasmUrl);
     return new Engine(canvas, options);

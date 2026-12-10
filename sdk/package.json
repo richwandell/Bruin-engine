@@ -1,7 +1,7 @@
 {
   "name": "bruin-engine",
   "version": "0.1.0",
-  "description": "TypeScript API for a Rust + WebGL2 3D game engine",
+  "description": "TypeScript API for a Rust + bgfx 3D game engine for WebGL2",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
