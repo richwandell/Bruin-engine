@@ -14,7 +14,8 @@ package in `sdk/`. Building a game does not require touching any Rust.
 | Make menus and HUDs | [sdk/UI.md](sdk/UI.md) |
 | Find a worked example | [examples/AGENTS.md](examples/AGENTS.md) |
 | Change engine behavior (scene, physics, import, animation) | [crates/core/AGENTS.md](crates/core/AGENTS.md) |
-| Change rendering, shaders or wasm bindings | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
+| Change what TypeScript calls in the engine | [crates/api/AGENTS.md](crates/api/AGENTS.md) |
+| Change rendering or shaders | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
 | Test an engine change | [tests/AGENTS.md](tests/AGENTS.md) |
 | Look at a game's scenes and models, or record face capture | [studio/AGENTS.md](studio/AGENTS.md) |
 | Build scripts and generated models | [scripts/AGENTS.md](scripts/AGENTS.md) |

@@ -12,9 +12,9 @@ use bruin_core::mesh_builder;
 use bruin_core::outline;
 use wasm_bindgen::prelude::*;
 
-use crate::error;
+use crate::{error, Error};
 
-fn points(flat: &[f64]) -> Vec<DVec2> {
+pub(crate) fn points(flat: &[f64]) -> Vec<DVec2> {
     flat.as_chunks::<2>()
         .0
         .iter()
@@ -22,7 +22,7 @@ fn points(flat: &[f64]) -> Vec<DVec2> {
         .collect()
 }
 
-fn outlines(flat: &[f64], lengths: &[u32]) -> Vec<Vec<DVec2>> {
+pub(crate) fn outlines(flat: &[f64], lengths: &[u32]) -> Vec<Vec<DVec2>> {
     let mut rest = points(flat);
     lengths
         .iter()
@@ -117,7 +117,7 @@ pub fn line_distance(line: &[f64], x: f64, z: f64, closed: bool) -> f64 {
 }
 
 #[wasm_bindgen]
-pub fn points_along(line: &[f64], spacing: f64) -> Result<Vec<f64>, JsError> {
+pub fn points_along(line: &[f64], spacing: f64) -> Result<Vec<f64>, Error> {
     let found = outline::along(&points(line), spacing)
         .ok_or_else(|| error("The spacing along a line must be positive"))?;
     Ok(found.iter().flat_map(|p| p.to_array()).collect())
@@ -135,43 +135,6 @@ pub fn oriented_box(polygon: &[f64]) -> Vec<f64> {
         b.half_length,
         b.half_width,
     ]
-}
-
-/// The kept lines, each as its number of points followed by them. `keep(x, z)`
-/// is asked about the middle of every piece, and what it throws is passed on.
-#[wasm_bindgen]
-pub fn trim_outline(
-    polygon: &[f64],
-    cutters: &[f64],
-    cutter_lengths: &[u32],
-    keep: &js_sys::Function,
-) -> Result<Vec<f64>, JsValue> {
-    let mut thrown = None;
-    let lines = outline::trim(
-        &points(polygon),
-        &outlines(cutters, cutter_lengths),
-        |middle| {
-            if thrown.is_some() {
-                return false;
-            }
-            match keep.call2(&JsValue::NULL, &middle.x.into(), &middle.y.into()) {
-                Ok(answer) => answer.is_truthy(),
-                Err(error) => {
-                    thrown = Some(error);
-                    false
-                }
-            }
-        },
-    );
-    if let Some(error) = thrown {
-        return Err(error);
-    }
-    let mut out = Vec::new();
-    for line in lines {
-        out.push(line.len() as f64);
-        out.extend(line.iter().flat_map(|p| p.to_array()));
-    }
-    Ok(out)
 }
 
 /// Polygons kept on this side, so that asking about many points is quick.
@@ -224,7 +187,7 @@ impl MeshBuilder {
         MeshBuilder::default()
     }
 
-    pub fn face(&mut self, corners: &[f64], color: &[f64], bend: f64) -> Result<(), JsError> {
+    pub fn face(&mut self, corners: &[f64], color: &[f64], bend: f64) -> Result<(), Error> {
         let corners: Vec<DVec3> = corners
             .as_chunks::<3>()
             .0

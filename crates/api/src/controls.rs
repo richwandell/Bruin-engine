@@ -6,7 +6,7 @@ use bruin_core::glam::{DVec2, Vec3};
 use bruin_core::input::PadSummary;
 use wasm_bindgen::prelude::*;
 
-use crate::{error, Engine};
+use crate::{error, Engine, Error};
 
 #[wasm_bindgen]
 impl Engine {
@@ -152,7 +152,7 @@ impl Engine {
         self.scene.follows.insert(Follow::default())
     }
 
-    fn follow(&mut self, id: u32) -> Result<&mut Follow, JsError> {
+    fn follow(&mut self, id: u32) -> Result<&mut Follow, Error> {
         self.scene
             .follows
             .get_mut(id)
@@ -160,7 +160,7 @@ impl Engine {
     }
 
     /// `[offset x, y, z, lead, smoothing, zoom]`
-    pub fn follow_settings(&mut self, id: u32) -> Result<Vec<f32>, JsError> {
+    pub fn follow_settings(&mut self, id: u32) -> Result<Vec<f32>, Error> {
         let f = self.follow(id)?;
         Ok([
             f.offset.to_array().as_slice(),
@@ -169,7 +169,7 @@ impl Engine {
         .concat())
     }
 
-    pub fn set_follow_settings(&mut self, id: u32, settings: &[f32]) -> Result<(), JsError> {
+    pub fn set_follow_settings(&mut self, id: u32, settings: &[f32]) -> Result<(), Error> {
         let &[x, y, z, lead, smoothing, zoom] = settings else {
             return Err(error("follow camera settings need six numbers"));
         };
@@ -183,16 +183,16 @@ impl Engine {
         Ok(())
     }
 
-    pub fn follow_focus(&mut self, id: u32) -> Result<Vec<f32>, JsError> {
+    pub fn follow_focus(&mut self, id: u32) -> Result<Vec<f32>, Error> {
         Ok(self.follow(id)?.focus().to_array().to_vec())
     }
 
-    pub fn shake_follow(&mut self, id: u32, amount: f32) -> Result<(), JsError> {
+    pub fn shake_follow(&mut self, id: u32, amount: f32) -> Result<(), Error> {
         self.follow(id)?.shake(amount);
         Ok(())
     }
 
-    pub fn snap_follow(&mut self, id: u32, x: f32, y: f32, z: f32) -> Result<(), JsError> {
+    pub fn snap_follow(&mut self, id: u32, x: f32, y: f32, z: f32) -> Result<(), Error> {
         let mut follow = *self.follow(id)?;
         follow.snap(&mut self.scene.camera, Vec3::new(x, y, z));
         *self.follow(id)? = follow;
@@ -210,7 +210,7 @@ impl Engine {
         vx: f32,
         vy: f32,
         vz: f32,
-    ) -> Result<(), JsError> {
+    ) -> Result<(), Error> {
         let mut follow = *self.follow(id)?;
         follow.update(
             &mut self.scene.camera,

@@ -525,7 +525,8 @@ Two things worth knowing:
 | Path | Contents |
 | --- | --- |
 | `crates/core` | Platform independent Rust: scene graph, geometry, scene files, face performances, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
-| `crates/web` | WebGL2 renderer, shaders and wasm bindings |
+| `crates/api` | The calls the TypeScript API makes, independent of how they are drawn |
+| `crates/web` | The browser build: WebGL2 renderer and shaders |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |

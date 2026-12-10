@@ -4,6 +4,7 @@
 //! and a last pass puts everything on the canvas.
 
 use crate::gl::{self, uniforms};
+use bruin_api::PostSettings as Settings;
 use bruin_core::glam::Vec3;
 use web_sys::{
     WebGl2RenderingContext as Gl, WebGlFramebuffer, WebGlProgram, WebGlRenderbuffer, WebGlTexture,
@@ -15,15 +16,6 @@ const MAX_SAMPLES: i32 = 4;
 /// For light: high range in four bytes a pixel. It has no alpha, which blending
 /// into it does not need.
 const GLOW_FORMAT: u32 = Gl::R11F_G11F_B10F;
-
-#[derive(Clone, Copy)]
-pub struct Settings {
-    pub bloom_strength: f32,
-    pub bloom_threshold: f32,
-    pub saturation: f32,
-    pub contrast: f32,
-    pub vignette: f32,
-}
 
 uniforms!(PostUniforms {
     source,

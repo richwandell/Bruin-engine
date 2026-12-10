@@ -3,7 +3,8 @@ import { MenuControls, type MenuOptions } from "./menu.js";
 import { Navigation, type NavigationOptions } from "./navigation.js";
 import { Particles, type ParticleOptions } from "./particles.js";
 import {
-  Engine as Core,
+  create_engine,
+  type Engine as Core,
   type InitInput,
   type ModelData,
   type SceneData,
@@ -214,7 +215,7 @@ export class Engine {
     readonly canvas: HTMLCanvasElement,
     options: EngineOptions,
   ) {
-    this.#core = new Core(canvas, options.antialias ?? true);
+    this.#core = create_engine(canvas, options.antialias ?? true);
     this.camera = new Camera(this.#core, canvas);
     this.environment = new Environment(this.#core);
     this.input = new Input(canvas, this.#core);

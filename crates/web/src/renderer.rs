@@ -3,8 +3,9 @@
 
 use crate::gl::{self, uniforms};
 use crate::overlay::Overlay;
-use crate::post::{Post, Settings};
+use crate::post::Post;
 use crate::tracer::Tracer;
+use bruin_api::{PostSettings as Settings, Sampling, Stats, TextureSource, Wrap};
 use bruin_core::arena::Arena;
 use bruin_core::camera::Projection;
 use bruin_core::geometry::{Geometry, MorphTarget};
@@ -17,8 +18,8 @@ use bruin_core::ui::Ui;
 use bruin_core::water::{self, WAVE_COUNT};
 use std::collections::HashMap;
 use web_sys::{
-    HtmlCanvasElement, ImageBitmap, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlFramebuffer,
-    WebGlProgram, WebGlTexture, WebGlVertexArrayObject,
+    HtmlCanvasElement, WebGl2RenderingContext as Gl, WebGlBuffer, WebGlFramebuffer, WebGlProgram,
+    WebGlTexture, WebGlVertexArrayObject,
 };
 
 const SHADOW_MAP_SIZE: u32 = 2048;
@@ -165,31 +166,6 @@ const LAYER_UNITS: [u32; 4] = [0, 2, 3, 4];
 /// And their normal and roughness maps take units that are otherwise free.
 const SURFACE_UNITS: [u32; 4] = [5, 11, 12, 13];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Wrap {
-    Repeat,
-    Clamp,
-    Mirror,
-}
-
-#[derive(Clone, Copy)]
-pub struct Sampling {
-    pub nearest: bool,
-    pub wrap_s: Wrap,
-    pub wrap_t: Wrap,
-    /// Color data that must be converted to linear light when sampled.
-    pub srgb: bool,
-}
-
-pub enum TextureSource {
-    Pixels {
-        width: u32,
-        height: u32,
-        data: Vec<u8>,
-    },
-    Bitmap(ImageBitmap),
-}
-
 pub struct Texture {
     /// Retained so the texture can be uploaded again after a lost context.
     source: TextureSource,
@@ -207,15 +183,6 @@ struct GpuMesh {
     /// What each morph target adds, one layer of a texture array each.
     morphs: Option<WebGlTexture>,
     index_count: i32,
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Stats {
-    pub draw_calls: u32,
-    pub triangles: u32,
-    /// What rays could hit, when ray tracing.
-    pub traced_instances: u32,
-    pub traced_triangles: u32,
 }
 
 /// GPU objects that do not depend on the scene.
@@ -745,7 +712,7 @@ impl Frame<'_> {
     }
 }
 
-pub struct Renderer {
+pub struct WebGlRenderer {
     canvas: HtmlCanvasElement,
     gl: Gl,
     resources: Resources,
@@ -759,24 +726,8 @@ pub struct Renderer {
     pub stats: Stats,
 }
 
-impl Renderer {
-    pub fn new(canvas: HtmlCanvasElement, antialias: bool) -> Result<Self, String> {
-        let gl = gl::context(&canvas, antialias)?;
-        let resources = Resources::new(&gl)?;
-        Ok(Self {
-            canvas,
-            gl,
-            resources,
-            meshes: HashMap::new(),
-            textures: Arena::new(),
-            tracer: None,
-            post: None,
-            antialias,
-            stats: Stats::default(),
-        })
-    }
-
-    pub fn set_ray_traced_shadows(&mut self, enabled: bool) {
+impl bruin_api::Renderer for WebGlRenderer {
+    fn set_ray_traced_shadows(&mut self, enabled: bool) {
         if enabled {
             self.tracer.get_or_insert_with(Tracer::default);
         } else if let Some(mut tracer) = self.tracer.take() {
@@ -786,7 +737,7 @@ impl Renderer {
 
     /// Turns post-processing on with these settings, or off with `None`. Fails
     /// if the device cannot render to the textures it needs.
-    pub fn set_post_processing(&mut self, settings: Option<Settings>) -> Result<(), String> {
+    fn set_post_processing(&mut self, settings: Option<Settings>) -> Result<(), String> {
         match (settings, &mut self.post) {
             (Some(settings), Some(post)) => post.settings = settings,
             (Some(settings), None) => {
@@ -801,29 +752,25 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn resize(&self, width: u32, height: u32) {
+    fn resize(&mut self, width: u32, height: u32) {
         self.canvas.set_width(width.max(1));
         self.canvas.set_height(height.max(1));
     }
 
-    pub fn aspect(&self) -> f32 {
+    fn aspect(&self) -> f32 {
         self.canvas.width().max(1) as f32 / self.canvas.height().max(1) as f32
     }
 
     /// A texture's picture and how it is sampled.
-    pub fn texture(&self, id: u32) -> Option<(&TextureSource, Sampling)> {
+    fn texture(&self, id: u32) -> Option<(&TextureSource, Sampling)> {
         self.textures.get(id).map(|t| (&t.source, t.sampling))
     }
 
-    pub fn has_texture(&self, id: u32) -> bool {
+    fn has_texture(&self, id: u32) -> bool {
         self.textures.contains(id)
     }
 
-    pub fn create_texture(
-        &mut self,
-        source: TextureSource,
-        sampling: Sampling,
-    ) -> Result<u32, String> {
+    fn create_texture(&mut self, source: TextureSource, sampling: Sampling) -> Result<u32, String> {
         let gpu = if self.gl.is_context_lost() {
             None
         } else {
@@ -836,7 +783,7 @@ impl Renderer {
         }))
     }
 
-    pub fn remove_texture(&mut self, id: u32) -> bool {
+    fn remove_texture(&mut self, id: u32) -> bool {
         let Some(texture) = self.textures.remove(id) else {
             return false;
         };
@@ -844,7 +791,7 @@ impl Renderer {
         true
     }
 
-    pub fn remove_mesh(&mut self, id: u32) {
+    fn remove_mesh(&mut self, id: u32) {
         if let Some(mesh) = self.meshes.remove(&id) {
             self.gl.delete_vertex_array(Some(&mesh.vao));
             self.gl.delete_buffer(Some(&mesh.vertices));
@@ -858,7 +805,7 @@ impl Renderer {
     }
 
     /// Rebuilds every GPU object after `webglcontextrestored`.
-    pub fn restore(&mut self) -> Result<(), String> {
+    fn restore(&mut self) -> Result<(), String> {
         self.meshes.clear();
         if let Some(tracer) = &mut self.tracer {
             tracer.lost();
@@ -874,18 +821,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// Binds a texture, or white, to a texture unit.
-    fn bind(&self, unit: u32, texture: Option<u32>) {
-        let texture = texture
-            .and_then(|id| self.textures.get(id))
-            .and_then(|t| t.gpu.as_ref())
-            .unwrap_or(&self.resources.white_texture);
-        self.gl.active_texture(Gl::TEXTURE0 + unit);
-        self.gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
-    }
-
     /// Call `scene.update_world_transforms` before this.
-    pub fn render(&mut self, scene: &Scene) {
+    fn render(&mut self, scene: &Scene) {
         if self.gl.is_context_lost() {
             return;
         }
@@ -976,7 +913,7 @@ impl Renderer {
     }
 
     /// Draws the interface over what `render` drew.
-    pub fn draw_ui(&mut self, ui: &Ui) {
+    fn draw_ui(&mut self, ui: &Ui) {
         if self.gl.is_context_lost() {
             return;
         }
@@ -994,6 +931,38 @@ impl Renderer {
             gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
             found.is_some_and(|t| t.sampling.srgb)
         });
+    }
+
+    fn stats(&self) -> Stats {
+        self.stats
+    }
+}
+
+impl WebGlRenderer {
+    pub fn new(canvas: HtmlCanvasElement, antialias: bool) -> Result<Self, String> {
+        let gl = gl::context(&canvas, antialias)?;
+        let resources = Resources::new(&gl)?;
+        Ok(Self {
+            canvas,
+            gl,
+            resources,
+            meshes: HashMap::new(),
+            textures: Arena::new(),
+            tracer: None,
+            post: None,
+            antialias,
+            stats: Stats::default(),
+        })
+    }
+
+    /// Binds a texture, or white, to a texture unit.
+    fn bind(&self, unit: u32, texture: Option<u32>) {
+        let texture = texture
+            .and_then(|id| self.textures.get(id))
+            .and_then(|t| t.gpu.as_ref())
+            .unwrap_or(&self.resources.white_texture);
+        self.gl.active_texture(Gl::TEXTURE0 + unit);
+        self.gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
     }
 
     /// Writes this frame's joint matrices into the joint texture.

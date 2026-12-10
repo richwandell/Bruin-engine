@@ -431,6 +431,6 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
 
 Run `npm run build:sdk` from the repository root (it type checks). A feature
 that needs new engine behavior starts in `crates/core`, gets a binding in
-`crates/web/src/lib.rs`, then a wrapper here: run `build:wasm` before
+`crates/api/src/lib.rs`, then a wrapper here: run `build:wasm` before
 `build:sdk` so the generated types exist. Keep the doc comments, since they are
 the API reference, and update this file and the README table.

@@ -1,14 +1,13 @@
-# crates/web: renderer and wasm bindings
+# crates/web: the browser build and its renderer
 
 Package `bruin-wasm`. Build from the repository root with `npm run build:wasm`,
-which writes the JS bindings to `sdk/wasm`.
+which writes the JS bindings to `sdk/wasm`. What TypeScript calls is in
+[../api](../api/AGENTS.md); this crate draws it with WebGL2.
 
 | File in `src/` | Contents |
 | --- | --- |
-| `lib.rs` | The `wasm_bindgen` API: thin, handle based calls into `bruin-core` |
-| `controls.rs` | More of `Engine`: input, gamepad, frame clock, follow cameras |
-| `helpers.rs` | Bindings that need no engine: colors, math, shapes, mesh builder, menus |
-| `renderer.rs` | WebGL2 resources and passes, textures, context restore |
+| `lib.rs` | `create_engine`, which joins this renderer to the calls |
+| `renderer.rs` | `WebGlRenderer`: resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |
 | `post.rs` | Offscreen targets, bloom chain and the final pass |
@@ -47,7 +46,7 @@ targets instead of the canvas, followed by resolve, bloom and composite.
   tone mapped in the shader) and `out_glow` (linear light that blooms). Use
   `write_surface`. A program missing one fails to draw with post-processing on.
 - GPU objects are only a cache of CPU data: anything new must be rebuilt in
-  `Renderer::restore` after a lost context.
+  `WebGlRenderer`'s `restore` after a lost context.
 - Some constants are duplicated between Rust and GLSL: vertex attribute
   locations, `JOINT_TEXTURE_WIDTH`, `MORPH_TEXTURE_WIDTH`, `MAX_POINT_LIGHTS`, the 2048 wide rows of the
   ray tracing textures.
@@ -56,10 +55,8 @@ targets instead of the canvas, followed by resolve, bloom and composite.
 - Measure performance on a real GPU (`--use-angle=metal` on a Mac), not the
   software renderer. Render a long batch of frames and wait once at the end
   (`readPixels`): waiting after every frame gives noisy, inflated times.
-- Public calls take sRGB colors; lighting is linear.
-- Return `JsError` for bad calls from JavaScript; do not panic.
-- `wasm-bindgen` is pinned in `Cargo.toml` and must match the CLI in `.tools`.
-  After changing the version, run `npm run setup`.
+- `wasm-bindgen` is pinned in `Cargo.toml` and in `../api/Cargo.toml`, and must
+  match the CLI in `.tools`. After changing the version, run `npm run setup`.
 - A shader error only shows when the engine is created in a browser, so run
   `npm run test:browser` after any shader change.
 
