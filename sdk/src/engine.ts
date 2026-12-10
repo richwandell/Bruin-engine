@@ -48,6 +48,7 @@ import {
   type MaterialOptions,
   type TextureOptions,
 } from "./resources.js";
+import { Painting } from "./painting.js";
 import { FaceCapture, type FacePerformance, type LoadFaceOptions } from "./face.js";
 import { FaceSounds } from "./face-sound.js";
 import { Ui } from "./ui.js";
@@ -447,7 +448,26 @@ export class Engine {
     return this.#core.water_height(material.id, x, z);
   }
 
-  createTexture({ width, height, data }: PixelData, options: TextureOptions = {}): Texture {
+  /**
+   * A picture to paint with the calls of a 2D canvas, then pass to
+   * `createTexture`. It paints the same pixels in the browser and natively.
+   */
+  createPainting(width: number, height: number): Painting {
+    this.assertAlive();
+    return new Painting(this.#core, width, height);
+  }
+
+  /** From pixels, or from a painting as it is now. */
+  createTexture(source: PixelData | Painting, options: TextureOptions = {}): Texture {
+    if (source instanceof Painting) {
+      this.assertAlive();
+      const painted = this.#core.create_painted_texture(
+        source.raw,
+        ...textureArguments(options),
+      );
+      return new Texture(this.#core, painted, options.colorSpace ?? "srgb");
+    }
+    const { width, height, data } = source;
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     const id = this.#core.create_texture_from_pixels(
       width,

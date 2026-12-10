@@ -7,6 +7,7 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 | --- | --- |
 | `smoke.mjs` | Drives the demos in headless Google Chrome |
 | `fixtures.mjs` | Small generated models with predictable renderings |
+| `painting-sample.mjs` | A painting that the browser and native checks both make, and must make identically |
 | `sdk.test.mjs` | Math, geometry, mesh builder and the `SCENES.md` example through the wasm module, in Node |
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
 | `native.mjs` | Runs Orb Collector in the native app and checks its screenshot and where the player got to. macOS, and opens a window |

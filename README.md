@@ -496,7 +496,8 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | ray tracing | `engine.setRayTracing`, `engine.rayTracing` |
 | meshes | `createBox`, `createSphere`, `createPlane`, `createCylinder` (also cones), `createTorus`, `createPrism`, `createMesh` (custom vertices) |
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
-| textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
+| textures | `createTexture` (raw pixels or a painting), `createTextureFromImage`, `loadTexture` |
+| painting | `createPainting`: the 2D canvas calls (paths, gradients, shadows, text), painted by the engine |
 | models | `loadModel`, `model.instantiate`, `model.animations`, `model.bounds`, `model.destroy` |
 | interface | `engine.ui`: `load` (menu files), `loadFont`, `box`, `image`, `text`, `measure` |
 | scenes | `loadScene`, `scene.instantiate`, `instance.find`, `instance.destroy`, `scene.destroy`, `exportScene` |

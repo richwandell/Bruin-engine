@@ -20,6 +20,9 @@ link settings are in `scripts/build-wasm.mjs`, as is the wrapper that gives the
 SDK named exports. `wasm-bindgen` calls its Emscripten output experimental, so
 run all the tests after changing either version.
 
+Rust is built with wasm's vector instructions (`+simd128`), which makes
+painting a fifth faster. Browsers have had them since 2023 at the latest.
+
 `wasm-bindgen` is pinned in `Cargo.toml` and in `../api/Cargo.toml`, and must
 match the CLI in `.tools`. After changing the version, run `npm run setup`.
 

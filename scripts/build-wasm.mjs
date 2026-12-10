@@ -47,7 +47,7 @@ run(
     EMSDK: emsdk,
     // emcc runs tsc to write the types.
     PATH: [emscripten, join(root, ".tools", "bin"), join(root, "node_modules", ".bin"), process.env.PATH].join(delimiter),
-    RUSTFLAGS: "-Crelocation-model=static",
+    RUSTFLAGS: "-Crelocation-model=static -Ctarget-feature=+simd128",
   },
 );
 

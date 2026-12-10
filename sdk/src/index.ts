@@ -63,6 +63,8 @@ export type {
   TextureWrap,
   WaterOptions,
 } from "./resources.js";
+export { Painting, PaintGradient } from "./painting.js";
+export type { PaintLineCap, PaintLineJoin, PaintStyle } from "./painting.js";
 export { FaceCapture, FacePerformance } from "./face.js";
 export { Font, Menu, Ui } from "./ui.js";
 export type {

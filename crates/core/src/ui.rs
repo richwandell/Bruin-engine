@@ -15,6 +15,7 @@ pub use menu::{Document, MenuError, MenuEvent, MenuInput, NodeChange};
 use crate::arena::Arena;
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 pub const FLOATS_PER_ITEM: usize = 20;
 pub const ATLAS_SIZE: usize = 1024;
@@ -123,7 +124,7 @@ struct Line {
 pub struct Ui {
     items: Vec<f32>,
     batches: Vec<Batch>,
-    fonts: Arena<fontdue::Font>,
+    fonts: Arena<Rc<LoadedFont>>,
     /// By font, character and size in quarter pixels.
     glyphs: HashMap<(u32, char, u32), Glyph>,
     atlas: Vec<u8>,
@@ -139,6 +140,21 @@ pub struct Ui {
     /// The stick, across and up and down.
     cursors: [crate::input::MenuCursor; 2],
     over_button: bool,
+}
+
+/// A font as it is read for measuring and rasterizing, with the file it came
+/// from, which painting needs for the letters' outlines.
+pub struct LoadedFont {
+    raster: fontdue::Font,
+    pub bytes: Vec<u8>,
+}
+
+impl std::ops::Deref for LoadedFont {
+    type Target = fontdue::Font;
+
+    fn deref(&self) -> &fontdue::Font {
+        &self.raster
+    }
 }
 
 impl Default for Ui {
@@ -194,7 +210,15 @@ impl Ui {
     pub fn add_font(&mut self, bytes: &[u8]) -> Result<u32, UiError> {
         let font = fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
             .map_err(|_| UiError("this is not a font the engine can read (TTF or OTF)"))?;
-        Ok(self.fonts.insert(font))
+        Ok(self.fonts.insert(Rc::new(LoadedFont {
+            raster: font,
+            bytes: bytes.to_vec(),
+        })))
+    }
+
+    /// A loaded font, to paint with. It stays usable if removed from here.
+    pub fn font(&self, id: u32) -> Option<Rc<LoadedFont>> {
+        self.fonts.get(id).cloned()
     }
 
     pub fn remove_font(&mut self, id: u32) -> Result<(), UiError> {

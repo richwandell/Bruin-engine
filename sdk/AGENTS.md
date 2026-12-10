@@ -12,6 +12,7 @@ only a browser can. Do not add logic here.
 | `src/engine.ts` | `Engine`: creation, meshes, textures, spawning, queries, frame loop |
 | `src/entity.ts` | `Entity`: transform, hierarchy, lights, bodies, colliders, collisions |
 | `src/resources.ts` | `Mesh`, `Material`, `Texture` and their options |
+| `src/painting.ts` | `Painting`: the 2D canvas calls, painted by the engine |
 | `src/model.ts` | glTF loading and `model.instantiate` |
 | `src/scene.ts` | Scene files: `loadScene`, `SceneAsset`, `SceneInstance` |
 | `src/ui.ts` | `Ui`, `Font` and `Menu`: boxes, images, text and menu files; `fonts/` holds Poppins (OFL) |
@@ -70,6 +71,19 @@ engine.createPrism({ points: [[x, z], ...], height, closed, caps });
 engine.createMesh({ positions, normals, uvs, colors, colorSpace, indices });
 engine.createMaterial(options);  material.set(changes);  material.options;
 engine.createTexture({ width, height, data }, { filter, wrap, colorSpace }); // ImageData works
+
+// painting: textures a game draws itself, with a 2D canvas's calls
+const p = engine.createPainting(512, 192);
+p.fillStyle = "rgba(31, 77, 52, 0.9)"; p.strokeStyle; p.lineWidth; p.lineCap; p.lineJoin;
+p.fillRect(x, y, w, h); p.strokeRect(...); p.clearRect(...); p.setLineDash([4, 2]);
+p.beginPath(); p.moveTo(x, y); p.lineTo(x, y); p.arc(x, y, r, from, to); p.rect(...);
+p.closePath(); p.fill(); p.stroke(); p.clip();
+p.save(); p.restore(); p.translate(x, y); p.rotate(a); p.scale(x, y); p.setTransform(...);
+p.shadowColor; p.shadowBlur; p.shadowOffsetX; p.shadowOffsetY;
+p.createLinearGradient(...); p.createRadialGradient(...); // then .addColorStop(at, color)
+p.font = font; p.fontSize = 40; p.textAlign; p.textBaseline; p.fillText(text, x, y);
+p.measureText(text); p.drawImage(other, x, y); p.putImageData(pixels, x, y); p.getImageData();
+engine.createTexture(p, { wrap: "clamp" }); p.destroy();
 await engine.createTextureFromImage(canvasOrBlob, options);
 await engine.loadTexture(url, options);
 await engine.loadModel(urlOrFileOrBytes, { baseUrl, read });
@@ -223,6 +237,20 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   share them, and `destroy()` the ones that are finished with. Do not create
   them per frame or per respawn.
 - Copy before destroying while iterating: `[...engine.entities]`.
+
+**Painting**
+
+- Paint with `engine.createPainting`, not an HTML canvas: a native game has no
+  page, and a painting has the same pixels everywhere.
+- It differs from a canvas: no CSS color names and no CSS font string (load the
+  font with `engine.ui.loadFont`, then set `font` and `fontSize`); one line of
+  text at a time and no `strokeText`; no curves besides `arc`; the circles of a
+  radial gradient share a middle; no blend modes or filters.
+- Paint at load, not every frame: the processor does the work, and a texture
+  keeps the pixels it was made from. For things that change, use `engine.ui`.
+- `destroy()` a painting once its texture is made.
+- Strokes cost the most. For very many tiny ones, `lineCap = "butt"` is twice as
+  fast as `"round"`.
 
 **Loading**
 

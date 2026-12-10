@@ -23,6 +23,7 @@ pub mod model;
 pub mod morph;
 pub mod navigation;
 pub mod outline;
+pub mod paint;
 pub mod particles;
 pub mod physics;
 pub mod raycast;

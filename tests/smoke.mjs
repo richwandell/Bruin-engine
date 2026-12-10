@@ -7,13 +7,14 @@
 // Set CHROME_PATH to use a browser other than an installed Google Chrome.
 
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer, preview } from "vite";
 import { loadBruin } from "../sdk/dist/runtime.js";
 import { MeshBuilder } from "../sdk/dist/mesh-builder.js";
 import { fixtures } from "./fixtures.mjs";
+import { HASH, paintSample } from "./painting-sample.mjs";
 
 const demo = (name) => fileURLToPath(new URL(`../examples/${name}`, import.meta.url));
 const root = demo("orb-collector");
@@ -843,6 +844,23 @@ try {
     assert.notDeepEqual(result.gone, [0x33, 0x66, 0xcc], "it outlived its frame");
     assert.equal(result.wrapped.height, 75);
     assert.match(result.error, /destroyed/);
+  });
+
+  await check("a painting paints, and makes a texture", async () => {
+    // The function is sent as text, as the demo's bundle has no module of it.
+    const result = await page.evaluate(async (source) => {
+      const paint = new Function(`return (${source})`)();
+      const { pixels, ...rest } = await paint(window.game.engine);
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = rest.size;
+      const image = new ImageData(new Uint8ClampedArray(pixels), ...rest.size);
+      canvas.getContext("2d").putImageData(image, 0, 0);
+      return { ...rest, png: canvas.toDataURL() };
+    }, paintSample.toString());
+    await writeFile(`${output}/painting.png`, Buffer.from(result.png.split(",")[1], "base64"));
+    assert.deepEqual(result.size, [256, 192]);
+    assert.ok(result.wide > 100 && result.wide < 256, `text is ${result.wide} wide`);
+    assert.equal(result.hash, HASH, "see tests/output/painting.png");
   });
 
   await check("a menu file is laid out and worked with the mouse and keyboard", async () => {

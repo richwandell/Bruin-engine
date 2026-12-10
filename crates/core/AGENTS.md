@@ -36,12 +36,13 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `water.rs` | Gerstner waves |
 | `culling.rs` | Frustum tests |
 | `render_list.rs` | Culling, instancing batches, light selection, transparency order |
-| `color.rs` | sRGB and linear conversion, hex colors |
+| `color.rs` | sRGB and linear conversion, hex and CSS colors |
+| `paint.rs` | Painting pictures as a 2D canvas does, on tiny-skia |
 | `ui.rs` | The interface: boxes, images and text as one list of quads, and the glyph atlas |
 | `ui/menu.rs` | Menu files: parsing, flexbox layout, focus, input and drawing |
 
 Tests are in `mod tests` at the bottom of each file, except `face/tests.rs`,
-`hand/tests.rs`, `model/tests.rs`, `ui/tests.rs`, `ui/menu/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
+`hand/tests.rs`, `model/tests.rs`, `paint/tests.rs`, `ui/tests.rs`, `ui/menu/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
 `tracing/tests.rs`.
 
 ## Rules

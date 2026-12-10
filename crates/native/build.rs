@@ -9,7 +9,7 @@ use std::{env, fs, path::PathBuf};
 use syn::{FnArg, ImplItem, Item, ReturnType, Type, Visibility};
 
 /// `browser.rs` is not read: what is in it is written by hand in `src/js.rs`.
-const SOURCES: [&str; 3] = ["lib.rs", "controls.rs", "helpers.rs"];
+const SOURCES: [&str; 4] = ["lib.rs", "controls.rs", "helpers.rs", "painting.rs"];
 
 struct Call {
     class: Option<String>,

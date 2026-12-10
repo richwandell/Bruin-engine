@@ -38,7 +38,7 @@ put them after `--`.
 ## Bindings
 
 A call added to `bruin-api` appears here by itself. `build.rs` reads `lib.rs`,
-`controls.rs` and `helpers.rs`; a type it has no conversion for stops the build,
+`controls.rs`, `helpers.rs` and `painting.rs`; a type it has no conversion for stops the build,
 and gets an `Argument` or `Give` implementation in `src/js.rs`. What is in
 `browser.rs` is written by hand (`js.rs`, and the end of `script` in
 `build.rs`), so a new browser-only call needs its native half there.
@@ -71,5 +71,5 @@ fine; much logic in TypeScript will be felt.
 
 ## Not there yet
 
-A browser canvas for painting textures, rumble, workers, network requests, and
-packaging as an app to hand to someone.
+A browser canvas (games paint with `engine.createPainting`), rumble, workers,
+network requests, and packaging as an app to hand to someone.

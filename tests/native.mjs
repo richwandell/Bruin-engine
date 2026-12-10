@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { root, run } from "../scripts/run.mjs";
+import { HASH, paintSample } from "./painting-sample.mjs";
 
 if (process.platform !== "darwin") {
   console.log("The native app only runs on macOS so far: skipped.");
@@ -62,6 +63,17 @@ for (const [name, moves, ...options] of [
     assert.equal(z < 6, moves, `the player is at z = ${z}`);
   });
 }
+
+// The same painting as in the browser, so the same pixels.
+const painting = join(game, "build", "native", "painting.js");
+writeFileSync(painting, `${readFileSync(bundle, "utf8")}
+setTimeout(async () => console.log((await (${paintSample})(window.game.engine)).hash), 500);
+`);
+check("a painting has the same pixels as in the browser", () => {
+  const done = start(painting, "--frames", "90");
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(done.stdout.trim(), HASH);
+});
 
 // What the SDK and games ask of a browser beyond drawing.
 const BROWSER = `

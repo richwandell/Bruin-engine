@@ -10,10 +10,12 @@ mod browser;
 mod controls;
 mod error;
 mod helpers;
+mod painting;
 mod render;
 
 pub use error::Error;
 pub use helpers::*;
+pub use painting::Painting;
 pub use render::{PostSettings, Renderer, Sampling, Stats, TextureSource, Wrap};
 
 use bruin_core::animation::PlayOptions;
@@ -1244,6 +1246,27 @@ impl Engine {
         self.renderer
             .create_texture(source, sampling(nearest, wrap_s, wrap_t, srgb))
             .map_err(error)
+    }
+
+    /// A texture of what a painting shows now.
+    pub fn create_painted_texture(
+        &mut self,
+        painting: &Painting,
+        nearest: bool,
+        wrap_s: u8,
+        wrap_t: u8,
+        srgb: bool,
+    ) -> Result<u32, Error> {
+        let painting = &painting.0;
+        self.create_texture_from_pixels(
+            painting.width(),
+            painting.height(),
+            painting.pixels(),
+            nearest,
+            wrap_s,
+            wrap_t,
+            srgb,
+        )
     }
 
     /// `[width, height]` of a texture.

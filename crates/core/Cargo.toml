@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 fontdue = "0.9"
+# Painting: paths, gradients and clipping, the same on every build.
+tiny-skia = "0.12"
+# The outlines of letters, which `fontdue` does not hand out.
+ttf-parser = "0.25"
 taffy = { version = "0.9", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
 glam.workspace = true
 rapier3d = "0.36.1"

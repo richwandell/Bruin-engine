@@ -20,6 +20,74 @@ pub fn parse_hex(text: &str) -> Option<[f64; 3]> {
     }
 }
 
+/// A CSS color as painting takes it, sRGB with alpha in `0..=1`: `#rgb`,
+/// `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()`, `hsla()` or
+/// `transparent`. CSS names are not known.
+pub fn parse_css(text: &str) -> Option<[f32; 4]> {
+    let text = text.trim().to_ascii_lowercase();
+    if text == "transparent" {
+        return Some([0.0; 4]);
+    }
+    if let Some(digits) = text.strip_prefix('#') {
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let wide = match digits.len() {
+            3 | 4 => digits.chars().flat_map(|c| [c, c]).collect(),
+            6 | 8 => digits.to_string(),
+            _ => return None,
+        };
+        let mut channels = [1.0; 4];
+        for (i, channel) in channels.iter_mut().enumerate().take(wide.len() / 2) {
+            *channel = f32::from(u8::from_str_radix(&wide[2 * i..2 * i + 2], 16).ok()?) / 255.0;
+        }
+        return Some(channels);
+    }
+    let (name, rest) = text.split_once('(')?;
+    let parts: Vec<&str> = rest
+        .strip_suffix(')')?
+        .split([',', ' ', '/'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    if !(3..=4).contains(&parts.len()) {
+        return None;
+    }
+    // A number, or a percentage of `whole`.
+    let number = |part: &str, whole: f32| -> Option<f32> {
+        let value = match part.strip_suffix('%') {
+            Some(percent) => percent.parse::<f32>().ok()? / 100.0 * whole,
+            None => part.parse::<f32>().ok()?,
+        };
+        value.is_finite().then_some(value)
+    };
+    let alpha = match parts.get(3) {
+        Some(part) => number(part, 1.0)?.clamp(0.0, 1.0),
+        None => 1.0,
+    };
+    let [r, g, b] = match name {
+        "rgb" | "rgba" => {
+            let mut rgb = [0.0; 3];
+            for (channel, part) in rgb.iter_mut().zip(&parts) {
+                *channel = (number(part, 255.0)? / 255.0).clamp(0.0, 1.0);
+            }
+            rgb
+        }
+        "hsl" | "hsla" => {
+            let hue = number(parts[0].trim_end_matches("deg"), 360.0)?.rem_euclid(360.0);
+            let saturation = number(parts[1], 1.0)?.clamp(0.0, 1.0);
+            let light = number(parts[2], 1.0)?.clamp(0.0, 1.0);
+            let spread = saturation * light.min(1.0 - light);
+            // The CSS definition: each channel is the same wave, shifted.
+            [0.0, 8.0, 4.0].map(|shift| {
+                let k = (shift + hue / 30.0) % 12.0;
+                light - spread * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+            })
+        }
+        _ => return None,
+    };
+    Some([r, g, b, alpha])
+}
+
 /// Converts one sRGB channel to linear light.
 pub fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
