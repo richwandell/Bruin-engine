@@ -766,6 +766,207 @@ try {
     assert.match(result.error, /no digit "toe"/);
   });
 
+  await check("the engine draws boxes, images and text over the view", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      const { ui, canvas } = engine;
+      const gl = canvas.getContext("webgl2");
+      const scale = canvas.width / canvas.clientWidth;
+      /** The color at a place in CSS pixels. */
+      const at = (x, y) => {
+        const out = new Uint8Array(4);
+        gl.readPixels(Math.round(x * scale), canvas.height - 1 - Math.round(y * scale), 1, 1,
+          gl.RGBA, gl.UNSIGNED_BYTE, out);
+        return [...out.slice(0, 3)];
+      };
+      const font = await ui.loadFont("bold");
+      const pixels = new Uint8Array([40, 200, 90, 255, 40, 200, 90, 255,
+        40, 200, 90, 255, 40, 200, 90, 255]);
+      const texture = engine.createTexture({ width: 2, height: 2, data: pixels });
+      const draw = () => {
+        ui.box({ x: 10, y: 10, width: 100, height: 60, color: "#3366cc", radius: 20,
+          border: { width: 4, color: "#ff0000" } });
+        ui.box({ x: 10, y: 80, width: 100, height: 100, color: "#000000",
+          gradient: { to: "#ffffff" } });
+        ui.box({ x: 130, y: 10, width: 60, height: 60, color: "#ffffff", opacity: 0.5 });
+        ui.box({ x: 130, y: 10, width: 60, height: 60 });
+        ui.image(texture, { x: 10, y: 190, width: 50, height: 50 });
+        ui.box({ x: 200, y: 10, width: 120, height: 50, color: "#000000" });
+        return ui.text("HHHH", { x: 260, y: 15, font, size: 32, align: "center" });
+      };
+      const frame = (post) => {
+        engine.setPostProcessing(post);
+        engine.render();
+        const under = at(160, 40);
+        const size = draw();
+        engine.render();
+        // The brightest pixel of a row through the letters.
+        let ink = 0;
+        for (let x = 200; x < 320; x++) ink = Math.max(ink, at(x, 35)[0]);
+        return {
+          size, ink, under,
+          fill: at(60, 40), border: at(12, 40), corner: at(11, 11),
+          top: at(60, 82)[0], bottom: at(60, 178)[0],
+          faded: at(160, 40), image: at(35, 215),
+          error: gl.getError(),
+        };
+      };
+      const plain = frame(null);
+      const glowing = frame({ bloom: { strength: 0.5 } });
+      engine.setPostProcessing(null);
+      engine.render();
+      const gone = at(60, 40);
+      const measured = ui.measure("HHHH", { font, size: 32 });
+      const wrapped = ui.measure("one two three", { font, size: 20, maxWidth: 60 });
+      let error = "";
+      font.destroy();
+      try {
+        ui.text("x", { x: 0, y: 0, font });
+      } catch (thrown) {
+        error = thrown.message;
+      }
+      texture.destroy();
+      return { plain, glowing, gone, measured, wrapped, error };
+    });
+    for (const frame of [result.plain, result.glowing]) {
+      assert.equal(frame.error, 0);
+      assert.deepEqual(frame.fill, [0x33, 0x66, 0xcc]);
+      assert.deepEqual(frame.border, [255, 0, 0]);
+      assert.notDeepEqual(frame.corner, [255, 0, 0], "the corner is not rounded");
+      assert.ok(frame.top < 20 && frame.bottom > 235, JSON.stringify(frame));
+      // Half white over what was there.
+      assert.ok(Math.abs(frame.faded[0] - (255 + frame.under[0]) / 2) < 3, JSON.stringify(frame));
+      assert.deepEqual(frame.image, [40, 200, 90]);
+      assert.ok(frame.ink > 240, `no text: ${frame.ink}`);
+      assert.deepEqual(frame.size, result.measured);
+    }
+    assert.notDeepEqual(result.gone, [0x33, 0x66, 0xcc], "it outlived its frame");
+    assert.equal(result.wrapped.height, 75);
+    assert.match(result.error, /destroyed/);
+  });
+
+  await check("a menu file is laid out and worked with the mouse and keyboard", async () => {
+    const started = await page.evaluate(async () => {
+      const { engine } = window.game;
+      const picture = new OffscreenCanvas(4, 4);
+      const paint = picture.getContext("2d");
+      paint.fillStyle = "#ff00ff";
+      paint.fillRect(0, 0, 4, 4);
+      const png = await picture.convertToBlob();
+      const button = (id, text) => ({
+        type: "button", id, action: id, style: "choice", text,
+      });
+      const file = {
+        format: "bruin-ui",
+        version: 1,
+        images: { mark: "mark.png" },
+        styles: {
+          choice: {
+            width: 200, height: 40, background: "#204080",
+            focus: { background: "#20a040" },
+          },
+        },
+        root: {
+          align: "center", justify: "center", gap: 10,
+          children: [
+            { type: "image", id: "mark", image: "mark", width: 40, height: 40 },
+            button("play", "Play"),
+            button("quit", "Quit"),
+          ],
+        },
+      };
+      const asked = [];
+      const menu = await engine.ui.load(new TextEncoder().encode(JSON.stringify(file)), {
+        read: async (path) => (asked.push(path), png),
+      });
+      const log = [];
+      menu.onAction((action, id) => log.push(`${action}:${id}`));
+      menu.onCancel(() => log.push("cancel"));
+      menu.show();
+      window.menuTest = { menu, log };
+      const { clientWidth: width, clientHeight: height } = engine.canvas;
+      return { asked, width, height, shown: menu.shown };
+    });
+    try {
+      assert.deepEqual(started.asked, ["mark.png"]);
+      assert.ok(started.shown);
+
+      // A column of 40, 40 and 40 with two gaps, in the middle of the view.
+      const x = started.width / 2;
+      const top = (started.height - 140) / 2;
+      const play = top + 70;
+      const quit = top + 120;
+      // One turn of the game loop, which earlier checks have stopped.
+      const frame = () =>
+        page.evaluate(() => {
+          window.game.engine.render();
+          window.game.engine.input.endFrame();
+        });
+      /** The color at a place, read in the same task as a render. */
+      const at = (px, py) =>
+        page.evaluate(([px, py]) => {
+          const { engine } = window.game;
+          const { canvas } = engine;
+          const gl = canvas.getContext("webgl2");
+          const scale = canvas.width / canvas.clientWidth;
+          const out = new Uint8Array(4);
+          engine.render();
+          gl.readPixels(Math.round(px * scale), canvas.height - 1 - Math.round(py * scale), 1, 1,
+            gl.RGBA, gl.UNSIGNED_BYTE, out);
+          return [...out.slice(0, 3)];
+        }, [px, py]);
+
+      await frame();
+      assert.deepEqual(await at(x, top + 20), [255, 0, 255], "the image");
+      assert.deepEqual(await at(x - 90, play), [32, 160, 64], "the first button has the focus");
+      assert.deepEqual(await at(x - 90, quit), [32, 64, 128]);
+
+      await page.keyboard.press("ArrowDown", { delay: 50 });
+      await frame();
+      assert.deepEqual(await at(x - 90, quit), [32, 160, 64]);
+      await page.keyboard.press("Enter", { delay: 50 });
+      await frame();
+
+      await page.mouse.move(x, play);
+      await frame();
+      const cursor = () => page.evaluate(() => window.game.engine.canvas.style.cursor);
+      assert.equal(await cursor(), "pointer");
+      await page.mouse.click(x, play, { delay: 50 });
+      await frame();
+
+      const ended = await page.evaluate(async () => {
+        const { menu, log } = window.menuTest;
+        menu.set("play", { visible: false });
+        menu.focus("quit");
+        menu.hide();
+        const shown = menu.shown;
+        menu.destroy();
+        let error = "";
+        try {
+          menu.show();
+        } catch (thrown) {
+          error = thrown.message;
+        }
+        let refused = "";
+        try {
+          await window.game.engine.ui.load(new TextEncoder().encode('{"format":"bruin-ui"}'));
+        } catch (thrown) {
+          refused = thrown.message;
+        }
+        delete window.menuTest;
+        return { log, shown, error, refused };
+      });
+      await frame();
+      assert.deepEqual(ended.log, ["quit:quit", "play:play"]);
+      assert.equal(ended.shown, false);
+      assert.match(ended.error, /destroyed/);
+      assert.match(ended.refused, /invalid ui file: version/);
+      assert.equal(await cursor(), "");
+    } finally {
+      await page.evaluate(() => window.menuTest?.menu.destroy());
+    }
+  });
+
   await check("bad models are rejected without leaking or breaking the engine", async () => {
     const result = await page.evaluate(async () => {
       const { engine } = window.game;

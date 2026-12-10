@@ -37,9 +37,11 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `culling.rs` | Frustum tests |
 | `render_list.rs` | Culling, instancing batches, light selection, transparency order |
 | `color.rs` | sRGB and linear conversion, hex colors |
+| `ui.rs` | The interface: boxes, images and text as one list of quads, and the glyph atlas |
+| `ui/menu.rs` | Menu files: parsing, flexbox layout, focus, input and drawing |
 
 Tests are in `mod tests` at the bottom of each file, except `face/tests.rs`,
-`hand/tests.rs`, `model/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
+`hand/tests.rs`, `model/tests.rs`, `ui/tests.rs`, `ui/menu/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
 `tracing/tests.rs`.
 
 ## Rules
@@ -56,11 +58,16 @@ Tests are in `mod tests` at the bottom of each file, except `face/tests.rs`,
   `../../studio/src/viewport.ts`. A saved scene must draw as the one it was
   saved from: `tests/smoke.mjs` compares the pixels. A change that old
   files cannot be read with needs a new `VERSION`.
+- Menu files are untrusted input too: `Document::parse` checks everything and
+  names the place. A new field goes there and in `../../sdk/UI.md`.
 - Capture files are untrusted input as well. A change to their format is made in
   `face.rs`, `../../sdk/FACE.md` and the studio's `recording.ts` together.
 - A step restores finger joints, IK, then the heads performances turned,
   animates, simulates, performs faces, solves IK and poses hands. Whatever turns a bone after animation must be
   undone in the reverse order.
+- A quad's twenty numbers are read by `../web/src/overlay.rs` and its shaders:
+  change them together. Keep drawing decisions here, so that another renderer
+  only has to draw the list.
 - Reject or ignore non-finite input from callers rather than letting it into the
   simulation.
 - Physics: entity transforms are the public state. Changes made by the game are

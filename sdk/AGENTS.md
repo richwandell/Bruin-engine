@@ -14,6 +14,7 @@ only a browser can. Do not add logic here.
 | `src/resources.ts` | `Mesh`, `Material`, `Texture` and their options |
 | `src/model.ts` | glTF loading and `model.instantiate` |
 | `src/scene.ts` | Scene files: `loadScene`, `SceneAsset`, `SceneInstance` |
+| `src/ui.ts` | `Ui`, `Font` and `Menu`: boxes, images, text and menu files; `fonts/` holds Poppins (OFL) |
 | `src/face.ts` | `FaceCapture`, `FacePerformance` and their options |
 | `src/face-sound.ts` | Playing a capture's sound in time with its performance |
 | `src/hand.ts` | `Hand`: finger poses and grips |
@@ -179,6 +180,18 @@ insidePolygon; insideAnyPolygon; distanceToSegment; distanceToLine;
 distanceToLines(lines, { closed, radii }); // -> (x, z) => nearest, for many points
 polygonBounds; polygonArea; averagePoint; pointsAlongLine; orientedBox; trimOutline;
 
+// interface, drawn by the engine in CSS pixels from the top left. Draw it every
+// frame (in `update`), back to front: it is gone after the next render.
+const font = await engine.ui.loadFont("bold"); // "regular" "bold" "black", or a .ttf/.otf
+engine.ui.box({ x, y, width, height, color, opacity, radius, gradient, border, shadow });
+engine.ui.image(texture, { x, y, width, height, radius, angle, tint, source });
+engine.ui.text("Score", { x, y, font, size, color, align, maxWidth, shadow }); // -> size
+engine.ui.measure("Score", { font, size }); engine.ui.width; engine.ui.height;
+const menu = await engine.ui.load("ui/pause.ui.json"); // see UI.md
+menu.show(); menu.hide(); menu.shown; menu.focus(id); menu.destroy();
+menu.set(id, { text, value, visible, style }); menu.rect(id); menu.focused;
+menu.onAction((action, id) => {}); menu.onCancel(() => {});
+
 // hands: finger bones below the hand bone, named like Index1 (Thumb1..3, up to
 // three joints; a fourth marks the tip)
 const hand = engine.createHand(model.find("RightHand")!, { side, thickness });
@@ -252,8 +265,9 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   `navigator.getGamepads()`: Chrome on macOS reports a DualShock 3's triggers as
   half pulled at all times, which the engine corrects (they become 0 or 1).
 - Name buttons for players on both kinds of pad, such as "A / Cross".
-- Make menus work from the pad with `createMenuControls`, or a pad player
-  cannot start the game. Call its `update` once a frame.
+- Every menu must work from the pad, or a pad player cannot start the game.
+  Menu files do. For an HTML menu use `createMenuControls` and call its
+  `update` once a frame.
 - A pad button press is not a "user gesture": it cannot start Web Audio or
   request pointer lock or fullscreen.
 - To test, replace `navigator.getGamepads` with a function returning a fake pad.
@@ -323,6 +337,16 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   radius. Pose a free finger afterwards to move it while the rest hold on.
 - A handle slimmer than the fingers are long grips best; a fat one leaves them
   open. Animation clips that move finger bones are overridden until `relax`.
+
+**Interface**
+
+- Make menus and HUDs as `*.ui.json` files, described in [UI.md](UI.md), not
+  as HTML: they are laid out, drawn and worked by the engine. Draw by hand with
+  `engine.ui.box`, `image` and `text` only what a file cannot say.
+- A menu's buttons also reach `engine.input`; skip game controls while it shows.
+- It is drawn over the finished picture, after bloom and grading.
+- Load fonts and textures once. Text is laid out left to right, one character at
+  a time: scripts that join or reorder letters, and color emoji, do not work.
 
 **Face performances**
 

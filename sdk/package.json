@@ -30,9 +30,11 @@
   "files": [
     "bin",
     "dist",
+    "fonts",
     "wasm",
     "SCENES.md",
-    "FACE.md"
+    "FACE.md",
+    "UI.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json"

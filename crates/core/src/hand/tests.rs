@@ -287,8 +287,8 @@ fn what_is_not_a_hand_or_a_handle_is_refused() {
 fn landmarks(bends: [[f32; 3]; 4]) -> Vec<Vec3> {
     let mut points = vec![Vec3::ZERO; LANDMARKS];
     // A thumb held out, straight, on the +X side.
-    for i in 1..=4 {
-        points[i] = Vec3::new(0.85, 0.52, 0.0) * (0.025 * i as f32);
+    for (i, point) in points.iter_mut().enumerate().take(5).skip(1) {
+        *point = Vec3::new(0.85, 0.52, 0.0) * (0.025 * i as f32);
     }
     for (finger, x) in [0.03, 0.01, -0.01, -0.03].into_iter().enumerate() {
         let start = 5 + finger * 4;

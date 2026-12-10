@@ -49,6 +49,7 @@ import {
 } from "./resources.js";
 import { FaceCapture, type FacePerformance, type LoadFaceOptions } from "./face.js";
 import { FaceSounds } from "./face-sound.js";
+import { Ui } from "./ui.js";
 import {
   Hand,
   measureHand,
@@ -180,6 +181,8 @@ export interface PixelData {
 }
 
 export class Engine {
+  /** Boxes, images and text over the 3D view. */
+  readonly ui: Ui;
   readonly camera: Camera;
   readonly environment: Environment;
   readonly input: Input;
@@ -215,6 +218,13 @@ export class Engine {
     this.camera = new Camera(this.#core, canvas);
     this.environment = new Environment(this.#core);
     this.input = new Input(canvas, this.#core);
+    this.ui = new Ui(
+      this.#core,
+      canvas,
+      this.input,
+      (picture) => this.createTextureFromImage(picture, { wrap: "clamp" }),
+      () => this.assertAlive(),
+    );
 
     const { signal } = this.#abort;
     canvas.addEventListener(
@@ -931,7 +941,10 @@ export class Engine {
 
   /** Draws the current state. For custom loops; `run` does this. */
   render(): void {
+    const pressed = this.ui.update();
     this.#core.render();
+    // After drawing, so that what a handler changes shows whole next frame.
+    pressed();
   }
 
   /** Sets the drawing buffer size in device pixels. Only needed without `autoResize`. */

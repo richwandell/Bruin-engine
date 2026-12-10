@@ -6,6 +6,7 @@
 mod controls;
 mod gl;
 mod helpers;
+mod overlay;
 mod post;
 mod renderer;
 mod tracer;
@@ -31,8 +32,10 @@ use bruin_core::raycast::{raycast, Ray, RayHit};
 use bruin_core::scene::Scene;
 use bruin_core::scene_file::{self, ExportOptions, SceneFile, TextureState};
 use bruin_core::skin::Skin;
+use bruin_core::ui::{Align, BoxStyle, Document, NodeChange, Rect, Shadow, TextStyle, Ui};
 use bruin_core::water;
 use renderer::{Renderer, Sampling, TextureSource, Wrap};
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, ImageBitmap};
 
@@ -49,6 +52,43 @@ fn triple(values: Option<Vec<f32>>) -> Option<Vec3> {
     match values.as_deref() {
         Some(&[x, y, z]) => Some(Vec3::new(x, y, z)),
         _ => None,
+    }
+}
+
+/// A checked `*.ui.json` file, which menus are made from.
+#[wasm_bindgen]
+pub struct UiDocument(Rc<Document>);
+
+#[wasm_bindgen]
+impl UiDocument {
+    #[wasm_bindgen(constructor)]
+    pub fn new(file: &[u8]) -> Result<UiDocument, JsError> {
+        Ok(Self(Rc::new(Document::parse(file).map_err(error)?)))
+    }
+
+    /// The images to load, as URIs relative to the file.
+    pub fn images(&self) -> Vec<String> {
+        self.0.images().to_vec()
+    }
+}
+
+/// A color or other four numbers.
+fn rgba(values: &[f32]) -> Result<[f32; 4], JsError> {
+    values
+        .try_into()
+        .map_err(|_| error("expected four numbers"))
+}
+
+/// `r, g, b, a`, then blur, x and y.
+fn drop_shadow(values: &[f32]) -> Result<Shadow, JsError> {
+    match values {
+        &[r, g, b, a, blur, x, y] => Ok(Shadow {
+            color: [r, g, b, a],
+            blur,
+            x,
+            y,
+        }),
+        _ => Err(error("a shadow needs a color, a blur and an offset")),
     }
 }
 
@@ -136,6 +176,8 @@ impl ModelData {
 pub struct Engine {
     scene: Scene,
     renderer: Renderer,
+    /// What is to be drawn over the next frame.
+    ui: Ui,
     /// `[animator, clip]` pairs not yet collected by [`Engine::take_finished`].
     finished: Vec<u32>,
     /// Face performances not yet collected by [`Engine::take_face_finished`].
@@ -153,6 +195,7 @@ impl Engine {
         Ok(Engine {
             scene: Scene::new(),
             renderer: Renderer::new(canvas, antialias).map_err(error)?,
+            ui: Ui::default(),
             finished: Vec::new(),
             faces_finished: Vec::new(),
             keyboard: Keyboard::default(),
@@ -201,6 +244,8 @@ impl Engine {
         let alpha = self.scene.physics.alpha();
         self.scene.update_world_transforms(alpha);
         self.renderer.render(&self.scene);
+        self.renderer.draw_ui(&self.ui);
+        self.ui.clear();
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -755,6 +800,206 @@ impl Engine {
 
     pub fn stop_face(&mut self, id: u32, fade: f32) -> Result<(), JsError> {
         Ok(self.scene.stop_face(id, fade)?)
+    }
+
+    // ----- interface -----------------------------------------------------
+
+    /// Device pixels to a logical one, for what is drawn next.
+    pub fn ui_set_scale(&mut self, scale: f32) {
+        self.ui.set_scale(scale);
+    }
+
+    pub fn ui_add_font(&mut self, bytes: &[u8]) -> Result<u32, JsError> {
+        self.ui.add_font(bytes).map_err(error)
+    }
+
+    pub fn ui_remove_font(&mut self, font: u32) -> Result<(), JsError> {
+        self.ui.remove_font(font).map_err(error)
+    }
+
+    /// `color`, `end` and the colors in `border` and `shadow` are `r, g, b, a`.
+    /// `border` is a width then a color; `shadow` a color, blur, x and y.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui_box(
+        &mut self,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        color: &[f32],
+        end: Option<Vec<f32>>,
+        angle: f32,
+        radius: f32,
+        border: Option<Vec<f32>>,
+        shadow: Option<Vec<f32>>,
+    ) -> Result<(), JsError> {
+        let style = BoxStyle {
+            color: rgba(color)?,
+            gradient: end.map(|c| rgba(&c)).transpose()?.map(|c| (c, angle)),
+            radius,
+            border: match border.as_deref() {
+                None => None,
+                Some([width, color @ ..]) => Some((*width, rgba(color)?)),
+                Some(_) => return Err(error("a border needs a width and a color")),
+            },
+            shadow: shadow.map(|s| drop_shadow(&s)).transpose()?,
+        };
+        let rect = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        self.ui.rect(rect, &style).map_err(error)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui_image(
+        &mut self,
+        texture: u32,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        source: &[f32],
+        tint: &[f32],
+        radius: f32,
+        angle: f32,
+    ) -> Result<(), JsError> {
+        if !self.renderer.has_texture(texture) {
+            return Err(error(format!("texture {texture} does not exist")));
+        }
+        let rect = Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        self.ui
+            .image(texture, rect, rgba(source)?, rgba(tint)?, radius, angle)
+            .map_err(error)
+    }
+
+    /// Draws text, or only measures it if `x` is not given. Returns its width
+    /// and height. `align` is 0 left, 1 center or 2 right.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ui_text(
+        &mut self,
+        text: &str,
+        x: Option<f32>,
+        y: f32,
+        font: u32,
+        size: f32,
+        color: &[f32],
+        align: u8,
+        max_width: Option<f32>,
+        line_height: f32,
+        shadow: Option<Vec<f32>>,
+    ) -> Result<Vec<f32>, JsError> {
+        let style = TextStyle {
+            font,
+            size,
+            color: rgba(color)?,
+            align: match align {
+                1 => Align::Center,
+                2 => Align::Right,
+                _ => Align::Left,
+            },
+            max_width,
+            line_height,
+            shadow: shadow.map(|s| drop_shadow(&s)).transpose()?,
+        };
+        let (width, height) = match x {
+            Some(x) => self.ui.text(text, x, y, &style),
+            None => self.ui.measure(text, &style),
+        }
+        .map_err(error)?;
+        Ok(vec![width, height])
+    }
+
+    /// `textures` are the document's images in order; `fonts` are the regular,
+    /// bold and black ones.
+    pub fn ui_add_menu(
+        &mut self,
+        document: &UiDocument,
+        textures: Vec<u32>,
+        fonts: &[u32],
+    ) -> Result<u32, JsError> {
+        if let Some(missing) = textures.iter().find(|&&t| !self.renderer.has_texture(t)) {
+            return Err(error(format!("texture {missing} does not exist")));
+        }
+        let fonts = fonts
+            .try_into()
+            .map_err(|_| error("expected three fonts"))?;
+        self.ui
+            .add_menu(document.0.clone(), textures, fonts)
+            .map_err(error)
+    }
+
+    pub fn ui_show_menu(&mut self, menu: u32, show: bool) -> Result<(), JsError> {
+        if show {
+            self.ui.show_menu(menu).map_err(error)
+        } else {
+            self.ui.hide_menu(menu).map_err(error)
+        }
+    }
+
+    pub fn ui_menu_shown(&self, menu: u32) -> bool {
+        self.ui.menu_shown(menu)
+    }
+
+    pub fn ui_remove_menu(&mut self, menu: u32) -> Result<(), JsError> {
+        self.ui.remove_menu(menu).map_err(error)
+    }
+
+    pub fn ui_set_menu_node(
+        &mut self,
+        menu: u32,
+        node: &str,
+        text: Option<String>,
+        value: Option<f32>,
+        visible: Option<bool>,
+        style: Option<String>,
+    ) -> Result<(), JsError> {
+        let change = NodeChange {
+            text,
+            value,
+            visible,
+            style,
+        };
+        self.ui.set_menu_node(menu, node, change).map_err(error)
+    }
+
+    /// `[x, y, width, height]`, or nothing if the node was not drawn.
+    pub fn ui_menu_rect(&mut self, menu: u32, node: &str) -> Result<Option<Vec<f32>>, JsError> {
+        let rect = self.ui.menu_rect(menu, node).map_err(error)?;
+        Ok(rect.map(|r| vec![r.x, r.y, r.width, r.height]))
+    }
+
+    pub fn ui_menu_focus(&self, menu: u32) -> Option<String> {
+        self.ui.menu_focus(menu).map(String::from)
+    }
+
+    pub fn ui_focus_menu(&mut self, menu: u32, node: &str) -> Result<(), JsError> {
+        self.ui.focus_menu(menu, node).map_err(error)
+    }
+
+    /// Draws the shown menus and gives them this frame's input. Returns four
+    /// strings for each thing that happened: the menu, `"press"` or
+    /// `"cancel"`, the action and the button's id.
+    pub fn ui_update_menus(&mut self, width: f32, height: f32) -> Vec<String> {
+        self.ui
+            .update_menus(width, height, &self.keyboard, &self.gamepad)
+            .into_iter()
+            .flat_map(|e| {
+                let kind = if e.cancel { "cancel" } else { "press" };
+                [e.menu.to_string(), kind.into(), e.action, e.id]
+            })
+            .collect()
+    }
+
+    pub fn ui_over_button(&self) -> bool {
+        self.ui.over_button()
     }
 
     // ----- hands ---------------------------------------------------------

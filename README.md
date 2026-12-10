@@ -284,6 +284,36 @@ Each finger of a grip closes until it touches the handle, so no object needs an
 animation of its own. The standard hand is a thumb and four fingers; a model may
 have fewer.
 
+## Interface
+
+The engine draws boxes, images and text over the view, so that an interface looks
+the same wherever the engine runs:
+
+```ts
+const bold = await engine.ui.loadFont("bold");
+
+engine.run(() => {
+  const { ui } = engine;
+  ui.box({ x: 12, y: 12, width: 200, height: 56, radius: 16, color: "#191326", opacity: 0.85 });
+  ui.text(`Score ${score}`, { x: 28, y: 28, font: bold, size: 20 });
+});
+```
+
+Boxes have rounded corners, gradients, borders and soft shadows; text wraps,
+aligns and is rasterized for the screen. Poppins (regular, bold and black) comes
+with the engine, under the [Open Font License](sdk/fonts/OFL.txt).
+
+Menus are files. The engine lays them out like flexbox and works their buttons
+with the mouse, keyboard and gamepad:
+
+```ts
+const pause = await engine.ui.load("ui/pause.ui.json");
+pause.onAction((action) => action === "resume" && pause.hide());
+pause.show();
+```
+
+[sdk/UI.md](sdk/UI.md) describes the whole format.
+
 ## Gamepads
 
 ```ts
@@ -467,6 +497,7 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
 | textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
 | models | `loadModel`, `model.instantiate`, `model.animations`, `model.bounds`, `model.destroy` |
+| interface | `engine.ui`: `load` (menu files), `loadFont`, `box`, `image`, `text`, `measure` |
 | scenes | `loadScene`, `scene.instantiate`, `instance.find`, `instance.destroy`, `scene.destroy`, `exportScene` |
 | faces | `loadFaceCapture`; `entity.playFace`, `poseFace`, `stopFace`, `face`; `time`, `paused`, `onFinished`, `stop` |
 | `entity.animator` | `play`, `stop`, `current`, `time`, `paused`, `duration`, `clips`, `onFinished` |

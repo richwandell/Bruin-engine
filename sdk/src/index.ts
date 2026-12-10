@@ -64,6 +64,20 @@ export type {
   WaterOptions,
 } from "./resources.js";
 export { FaceCapture, FacePerformance } from "./face.js";
+export { Font, Menu, Ui } from "./ui.js";
+export type {
+  BuiltInFont,
+  MenuActionHandler,
+  MenuNodeState,
+  UiBox,
+  UiImage,
+  UiLoadOptions,
+  UiRect,
+  UiShadow,
+  UiSize,
+  UiText,
+  UiTextStyle,
+} from "./ui.js";
 export { Hand } from "./hand.js";
 export type {
   CreateHandOptions,

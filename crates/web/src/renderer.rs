@@ -2,6 +2,7 @@
 //! cache of GPU objects that can be rebuilt after a lost context.
 
 use crate::gl::{self, uniforms};
+use crate::overlay::Overlay;
 use crate::post::{Post, Settings};
 use crate::tracer::Tracer;
 use bruin_core::arena::Arena;
@@ -12,6 +13,7 @@ use bruin_core::material::{Material, Surface, TextureSlot};
 use bruin_core::particles::FLOATS_PER_PARTICLE;
 use bruin_core::render_list::{Batch, RenderList, FLOATS_PER_INSTANCE, MAX_POINT_LIGHTS};
 use bruin_core::scene::Scene;
+use bruin_core::ui::Ui;
 use bruin_core::water::{self, WAVE_COUNT};
 use std::collections::HashMap;
 use web_sys::{
@@ -218,6 +220,7 @@ pub struct Stats {
 
 /// GPU objects that do not depend on the scene.
 struct Resources {
+    overlay: Overlay,
     standard: Program,
     terrain: Program,
     water: Program,
@@ -380,6 +383,7 @@ impl Resources {
             water,
             sky,
             shadow,
+            overlay: Overlay::new(gl)?,
             particle,
             particle_array,
             particle_buffer,
@@ -969,6 +973,27 @@ impl Renderer {
         self.tracer = tracer;
         self.post = post;
         self.gl.bind_vertex_array(None);
+    }
+
+    /// Draws the interface over what `render` drew.
+    pub fn draw_ui(&mut self, ui: &Ui) {
+        if self.gl.is_context_lost() {
+            return;
+        }
+        let (width, height) = (self.canvas.width(), self.canvas.height());
+        let Self {
+            gl,
+            textures,
+            resources,
+            ..
+        } = self;
+        let white = &resources.white_texture;
+        resources.overlay.draw(gl, ui, width, height, |id| {
+            let found = id.and_then(|id| textures.get(id));
+            let texture = found.and_then(|t| t.gpu.as_ref()).unwrap_or(white);
+            gl.bind_texture(Gl::TEXTURE_2D, Some(texture));
+            found.is_some_and(|t| t.sampling.srgb)
+        });
     }
 
     /// Writes this frame's joint matrices into the joint texture.

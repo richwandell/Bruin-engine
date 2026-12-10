@@ -11,6 +11,7 @@ package in `sdk/`. Building a game does not require touching any Rust.
 | Use the API in a game | [sdk/AGENTS.md](sdk/AGENTS.md): start here |
 | Describe a level as a scene file | [sdk/SCENES.md](sdk/SCENES.md) |
 | Play a recorded face on a character | [sdk/FACE.md](sdk/FACE.md) |
+| Make menus and HUDs | [sdk/UI.md](sdk/UI.md) |
 | Find a worked example | [examples/AGENTS.md](examples/AGENTS.md) |
 | Change engine behavior (scene, physics, import, animation) | [crates/core/AGENTS.md](crates/core/AGENTS.md) |
 | Change rendering, shaders or wasm bindings | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
@@ -222,8 +223,9 @@ a generated file into an original: move it to `assets/source/`.
 
 Plan to do these in the game, with browser APIs, or extend the engine:
 
-- Audio other than a face capture's sound (use Web Audio), UI and text (use HTML over the canvas), saving
+- Audio other than a face capture's sound (use Web Audio) and saving
   (`localStorage`).
+- Menu controls other than buttons (sliders, text entry, scrolling lists).
 - Touch controls, and input for more than one gamepad at a time.
 - Environment maps, textured or colliding particles, and screen effects other
   than bloom and color grading.

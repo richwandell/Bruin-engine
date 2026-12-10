@@ -11,7 +11,7 @@ import {
 } from "bruin-engine/geometry";
 import { clamp, heading, loadBruin, parseColor, random, turnBetween, turnToward } from "bruin-engine/math";
 import { MeshBuilder } from "../sdk/dist/mesh-builder.js";
-import { SceneData } from "../sdk/wasm/bruin_wasm.js";
+import { SceneData, UiDocument } from "../sdk/wasm/bruin_wasm.js";
 
 // Nothing here may run before the module is loaded.
 await assert.rejects(async () => insidePolygon([[0, 0]], 0, 0), /await loadBruin/);
@@ -165,4 +165,12 @@ test("the example in the scene file reference is a valid scene", async () => {
   assert.equal(described.meshCount, 3);
   assert.deepEqual(described.textures.map((t) => t.colorSpace), ["srgb", "linear"]);
   scene.free();
+});
+
+test("the example in the menu file reference is a valid menu", async () => {
+  const text = await readFile(new URL("../sdk/UI.md", import.meta.url), "utf8");
+  const example = text.match(/## An example\n\n```json\n([\s\S]*?)```/)[1];
+  const menu = new UiDocument(new TextEncoder().encode(example));
+  assert.deepEqual(menu.images(), []);
+  menu.free();
 });

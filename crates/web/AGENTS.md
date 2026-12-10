@@ -12,6 +12,7 @@ which writes the JS bindings to `sdk/wasm`.
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |
 | `post.rs` | Offscreen targets, bloom chain and the final pass |
+| `overlay.rs` | The interface pass, over the finished frame (its atlas is on unit 1) |
 | `shaders/` | GLSL ES 3.0, joined at compile time by `include_str!` |
 
 | Shader | Role |
@@ -27,6 +28,7 @@ which writes the JS bindings to `sdk/wasm`.
 | `post.vert`, `bloom_down.frag`, `bloom_up.frag`, `composite.frag` | Post-processing |
 | `shadow.vert`, `shadow.frag` | Sun depth pass |
 | `particle.vert`, `particle.frag` | Camera facing discs, one instance each |
+| `ui.vert`, `ui.frag` | Interface quads: boxes, borders, shadows, images, glyphs |
 
 ## Frame
 

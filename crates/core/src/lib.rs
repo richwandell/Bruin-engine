@@ -31,6 +31,7 @@ pub mod scene;
 pub mod scene_file;
 pub mod skin;
 pub mod tracing;
+pub mod ui;
 pub mod water;
 
 pub use glam;
