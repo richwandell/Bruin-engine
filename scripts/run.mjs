@@ -12,11 +12,14 @@ export const bindgen = join(
   root, ".tools", "bin", process.platform === "win32" ? "wasm-bindgen.exe" : "wasm-bindgen",
 );
 
+/** Where `setup.mjs` installs Emscripten, which compiles the web build. */
+export const emsdk = join(root, ".tools", "emsdk");
+
 /** Runs a program at the repository root, and exits if it fails. */
-export function run(program, args) {
-  const done = spawnSync(program, args, { cwd: root, stdio: "inherit" });
+export function run(program, args, env = process.env) {
+  const done = spawnSync(program, args, { cwd: root, stdio: "inherit", env });
   if (done.error?.code === "ENOENT") {
-    console.error(`${program} was not found. Install Rust with rustup: https://rustup.rs`);
+    console.error(`${program} was not found. Setup needs Rust (https://rustup.rs), Git and Python.`);
     process.exit(1);
   }
   if (done.error) throw done.error;

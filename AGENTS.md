@@ -27,7 +27,7 @@ generated. Never edit them.
 ## Commands (run in this folder)
 
 ```sh
-npm run setup        # once: wasm target, wasm-bindgen CLI into ./.tools, npm packages
+npm run setup        # once: wasm target, Emscripten and wasm-bindgen into ./.tools, npm packages
 npm run build:wasm   # Rust -> sdk/wasm
 npm run build:sdk    # sdk/src -> sdk/dist
 npm run build        # both, plus every demo
@@ -36,8 +36,8 @@ npm run dev          # build and serve Orb Collector (also dev:orbs, dev:charact
 npm test             # Rust tests, then browser tests
 ```
 
-Requires Rust (via rustup), Node and a browser with WebGL2. Tested with Rust
-1.100 and Node 24.
+Requires Rust (via rustup), Node, Git, Python 3 and a browser with WebGL2.
+Tested with Rust 1.100 and Node 24. Emscripten takes about 1.6 GB.
 
 ## Starting a new game
 

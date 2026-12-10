@@ -2,8 +2,8 @@
 
 | File | Purpose | Run from the repository root |
 | --- | --- | --- |
-| `setup.mjs` | Adds the wasm target and installs the pinned `wasm-bindgen` CLI into `.tools` | `npm run setup` (runs this, then `npm install`) |
-| `build-wasm.mjs` | Release build of `bruin-wasm`, bindings into `sdk/wasm` | `npm run build:wasm` |
+| `setup.mjs` | Adds the wasm target and installs the pinned Emscripten and `wasm-bindgen` CLI into `.tools` | `npm run setup` (runs this, then `npm install`) |
+| `build-wasm.mjs` | Release build of `bruin-wasm` with Emscripten; writes `sdk/wasm`: the module, its types and a wrapper with named exports | `npm run build:wasm` |
 | `run.mjs` | Paths and running tools, shared by the two above | imported by them |
 | `record-audio.swift` | Records the audio the Mac is playing to `recordings/` (Enter or Ctrl+C stops). macOS only | `npm run record` |
 | `make-demo-assets.mjs` | Regenerates the demos' `.glb` models (crate, tree and the rest) and the courtyard's textures | `node scripts/make-demo-assets.mjs` |

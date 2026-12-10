@@ -2,8 +2,6 @@
 
 import init, { type InitInput } from "../wasm/bruin_wasm.js";
 
-declare const process: { versions?: { node?: string } } | undefined;
-
 let loading: Promise<void> | undefined;
 let loaded = false;
 
@@ -28,20 +26,9 @@ export function loadBruin(source?: InitInput | Promise<InitInput>): Promise<void
 }
 
 async function load(source: InitInput | Promise<InitInput> | undefined): Promise<void> {
-  const module = source ?? (await fromDisk());
-  await init(module === undefined ? undefined : { module_or_path: module });
+  // Without a source it finds the file beside itself, in a browser or in Node.
+  await init(source);
   loaded = true;
-}
-
-/** Node cannot `fetch` a file, so there the module is read from disk. */
-async function fromDisk(): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  if (typeof process === "undefined" || !process?.versions?.node) return undefined;
-  const url = new URL("../wasm/bruin_wasm_bg.wasm", import.meta.url);
-  if (url.protocol !== "file:") return undefined;
-  // Named through a variable so that bundlers leave it to Node.
-  const files = "node:fs/promises";
-  const { readFile } = await import(/* @vite-ignore */ files);
-  return readFile(url);
 }
 
 /** @internal Gives a clear error rather than a puzzling one before loading. */

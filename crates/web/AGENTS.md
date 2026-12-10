@@ -1,7 +1,14 @@
 # crates/web: the browser build and its renderer
 
 Package `bruin-wasm`. Build from the repository root with `npm run build:wasm`,
-which writes the JS bindings to `sdk/wasm`. What TypeScript calls is in
+which writes `sdk/wasm`.
+
+It is built with Emscripten (`wasm32-unknown-emscripten`), so that C++ can be
+linked in. Emscripten makes a program, not a library: `src/bin/bruin_engine.rs`
+is that program, and the exports of this crate and `bruin-api` come with it. Its
+link settings are in `scripts/build-wasm.mjs`, as is the wrapper that gives the
+SDK named exports. `wasm-bindgen` calls its Emscripten output experimental, so
+run all the tests after changing either version. What TypeScript calls is in
 [../api](../api/AGENTS.md); this crate draws it with WebGL2.
 
 | File in `src/` | Contents |

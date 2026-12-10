@@ -10,11 +10,11 @@ rendering with WebGL2. Games are written in TypeScript.
 
 ## Quick start
 
-Requires Rust (via rustup), Node and a browser with WebGL2. Tested with Rust
-1.100 and Node 24.
+Requires Rust (via rustup), Node, Git, Python 3 and a browser with WebGL2.
+Tested with Rust 1.100 and Node 24. Emscripten takes about 1.6 GB.
 
 ```sh
-npm run setup   # once: wasm target, wasm-bindgen CLI (into ./.tools), npm packages
+npm run setup   # once: wasm target, Emscripten and wasm-bindgen (into ./.tools), npm packages
 npm run dev     # builds the engine and serves Orb Collector
 ```
 
