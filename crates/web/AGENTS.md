@@ -11,9 +11,14 @@ SDK named exports. `wasm-bindgen` calls its Emscripten output experimental, so
 run all the tests after changing either version. What TypeScript calls is in
 [../api](../api/AGENTS.md); this crate draws it with WebGL2.
 
+With `BRUIN_RENDERER=bgfx` the build has the `bgfx` feature instead, and draws
+with [../render](../render/AGENTS.md), which is to replace the WebGL2 renderer
+here. Until then, a change to how things look goes into both.
+
 | File in `src/` | Contents |
 | --- | --- |
-| `lib.rs` | `create_engine`, which joins this renderer to the calls |
+| `lib.rs` | `create_engine`, which joins a renderer to the calls |
+| `canvas.rs` | The canvas as a surface for the bgfx renderer, and image pixels for it |
 | `renderer.rs` | `WebGlRenderer`: resources and passes, textures, context restore |
 | `gl.rs` | Context creation, shader compiling, the `uniforms!` macro |
 | `tracer.rs` | Data textures holding the ray traced scene (texture units 7 to 10) |

@@ -15,9 +15,9 @@ export const bindgen = join(
 /** Where `setup.mjs` installs Emscripten, which compiles the web build. */
 export const emsdk = join(root, ".tools", "emsdk");
 
-/** Runs a program at the repository root, and exits if it fails. */
-export function run(program, args, env = process.env) {
-  const done = spawnSync(program, args, { cwd: root, stdio: "inherit", env });
+/** Runs a program, at the repository root unless told, and exits if it fails. */
+export function run(program, args, env = process.env, cwd = root) {
+  const done = spawnSync(program, args, { cwd, stdio: "inherit", env });
   if (done.error?.code === "ENOENT") {
     console.error(`${program} was not found. Setup needs Rust (https://rustup.rs), Git and Python.`);
     process.exit(1);

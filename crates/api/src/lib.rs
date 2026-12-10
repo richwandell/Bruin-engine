@@ -224,11 +224,16 @@ impl Engine {
         self.scene.update_world_transforms(alpha);
         self.renderer.render(&self.scene);
         self.renderer.draw_ui(&self.ui);
+        self.renderer.present();
         self.ui.clear();
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
         self.renderer.resize(width, height);
+    }
+
+    pub fn context_lost(&mut self) {
+        self.renderer.context_lost();
     }
 
     pub fn restore_context(&mut self) -> Result<(), Error> {

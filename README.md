@@ -11,10 +11,11 @@ rendering with WebGL2. Games are written in TypeScript.
 ## Quick start
 
 Requires Rust (via rustup), Node, Git, Python 3 and a browser with WebGL2.
+For bgfx it also needs a C++ compiler (on a Mac, Xcode's command line tools).
 Tested with Rust 1.100 and Node 24. Emscripten takes about 1.6 GB.
 
 ```sh
-npm run setup   # once: wasm target, Emscripten and wasm-bindgen (into ./.tools), npm packages
+npm run setup   # once: wasm target, Emscripten, wasm-bindgen and bgfx (into ./.tools), npm packages
 npm run dev     # builds the engine and serves Orb Collector
 ```
 
@@ -527,6 +528,7 @@ Two things worth knowing:
 | `crates/core` | Platform independent Rust: scene graph, geometry, scene files, face performances, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/api` | The calls the TypeScript API makes, independent of how they are drawn |
 | `crates/web` | The browser build: WebGL2 renderer and shaders |
+| `crates/render` | A [bgfx](https://github.com/bkaradzic/bgfx) renderer that is to replace it, built with `BRUIN_RENDERER=bgfx` |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |

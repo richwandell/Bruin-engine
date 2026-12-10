@@ -15,7 +15,7 @@ package in `sdk/`. Building a game does not require touching any Rust.
 | Find a worked example | [examples/AGENTS.md](examples/AGENTS.md) |
 | Change engine behavior (scene, physics, import, animation) | [crates/core/AGENTS.md](crates/core/AGENTS.md) |
 | Change what TypeScript calls in the engine | [crates/api/AGENTS.md](crates/api/AGENTS.md) |
-| Change rendering or shaders | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
+| Change rendering or shaders | [crates/web/AGENTS.md](crates/web/AGENTS.md) and [crates/render/AGENTS.md](crates/render/AGENTS.md) |
 | Test an engine change | [tests/AGENTS.md](tests/AGENTS.md) |
 | Look at a game's scenes and models, or record face capture | [studio/AGENTS.md](studio/AGENTS.md) |
 | Build scripts and generated models | [scripts/AGENTS.md](scripts/AGENTS.md) |
@@ -27,7 +27,7 @@ generated. Never edit them.
 ## Commands (run in this folder)
 
 ```sh
-npm run setup        # once: wasm target, Emscripten and wasm-bindgen into ./.tools, npm packages
+npm run setup        # once: wasm target, Emscripten, wasm-bindgen and bgfx into ./.tools, npm packages
 npm run build:wasm   # Rust -> sdk/wasm
 npm run build:sdk    # sdk/src -> sdk/dist
 npm run build        # both, plus every demo
@@ -36,7 +36,8 @@ npm run dev          # build and serve Orb Collector (also dev:orbs, dev:charact
 npm test             # Rust tests, then browser tests
 ```
 
-Requires Rust (via rustup), Node, Git, Python 3 and a browser with WebGL2.
+Requires Rust (via rustup), Node, Git, Python 3 and a browser with WebGL2, and
+for bgfx a C++ compiler (on a Mac, Xcode's command line tools).
 Tested with Rust 1.100 and Node 24. Emscripten takes about 1.6 GB.
 
 ## Starting a new game

@@ -1,0 +1,15 @@
+[package]
+name = "bruin-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bruin-api = { path = "../api" }
+bruin-core = { path = "../core" }
+bytemuck = { version = "1", features = ["derive"] }
+web-sys = { version = "0.3", features = ["ImageBitmap"] }
+
+[build-dependencies]
+bindgen = "0.72"
+cc = { version = "1", features = ["parallel"] }

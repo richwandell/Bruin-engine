@@ -234,6 +234,7 @@ export class Engine {
         // Without this the browser never restores the context.
         event.preventDefault();
         this.#contextLost = true;
+        this.#core.context_lost();
       },
       { signal },
     );

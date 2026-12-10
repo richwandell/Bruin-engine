@@ -56,10 +56,14 @@ pub trait Renderer {
     fn render(&mut self, scene: &Scene);
     /// Draws the interface over the finished frame.
     fn draw_ui(&mut self, ui: &Ui);
+    /// Called once the frame is complete, for a renderer that shows it itself.
+    fn present(&mut self) {}
     /// Sets the size of the picture in pixels.
     fn resize(&mut self, width: u32, height: u32);
     /// The picture's width divided by its height.
     fn aspect(&self) -> f32;
+    /// Told as soon as the device is lost, before it comes back.
+    fn context_lost(&mut self) {}
     /// Rebuilds every GPU object after the device was lost.
     fn restore(&mut self) -> Result<(), String>;
     fn set_ray_traced_shadows(&mut self, enabled: bool);

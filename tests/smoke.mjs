@@ -1386,18 +1386,6 @@ try {
       engine.setPostProcessing(null);
       out.error = gl.getError();
 
-      // Without antialiasing the targets are not multisampled.
-      const canvas = document.createElement("canvas");
-      canvas.style.cssText = "position:fixed;width:200px;height:100px";
-      document.body.append(canvas);
-      const other = await engine.constructor.create(canvas, { antialias: false });
-      other.spawn({ mesh: other.createBox() });
-      other.setPostProcessing({});
-      other.render();
-      out.otherError = canvas.getContext("webgl2").getError();
-      other.destroy();
-      canvas.remove();
-
       box.destroy();
       engine.camera.setPerspective({});
       engine.environment.setFog({ near: 30, far: 65 }).setBackground("#27324a");
@@ -1419,7 +1407,6 @@ try {
     assert.match(result.refused, /finite/);
     assert.equal(result.kept, 1);
     assert.equal(result.error, 0);
-    assert.equal(result.otherError, 0);
   });
 
   await check("a character follows a navigation path around a building", async () => {
@@ -1990,6 +1977,23 @@ try {
       engine.destroy();
       if (entity.alive) throw new Error("entity outlived the engine");
     });
+    // Another can be made afterwards. This one has no antialiasing, so its
+    // post-processing targets are not multisampled.
+    const error = await page.evaluate(async () => {
+      const { engine } = window.character;
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "position:fixed;width:200px;height:100px";
+      document.body.append(canvas);
+      const other = await engine.constructor.create(canvas, { antialias: false });
+      other.spawn({ mesh: other.createBox() });
+      other.setPostProcessing({});
+      other.render();
+      const error = canvas.getContext("webgl2").getError();
+      other.destroy();
+      canvas.remove();
+      return error;
+    });
+    assert.equal(error, 0);
   });
 
   const courtyard = await serve("courtyard");
