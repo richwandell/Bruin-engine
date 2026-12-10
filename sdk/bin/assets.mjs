@@ -1,10 +1,12 @@
+#!/usr/bin/env node
 // Keeps a game's assets/ folder in S3, with Git recording which version of each
-// file a commit uses. Run it from the game's folder:
+// file a commit uses. It is the bruin-assets command of the bruin-engine package,
+// which a game runs from its npm scripts:
 //
-//   node ../../game-engine/scripts/assets.mjs status
-//   node ../../game-engine/scripts/assets.mjs push [--prune]
-//   node ../../game-engine/scripts/assets.mjs pull [--force]
-//   node ../../game-engine/scripts/assets.mjs install-hook
+//   "assets:status": "bruin-assets status",
+//   "assets:push": "bruin-assets push",       (-- --prune records deletions)
+//   "assets:pull": "bruin-assets pull",       (-- --force drops unpushed changes)
+//   "assets:hook": "bruin-assets install-hook"
 //
 // assets.lock.json, which Git holds, names the bucket and lists each file with
 // the SHA-256 of its contents. A file is stored under that fingerprint, so it is
@@ -18,7 +20,6 @@ import {
   chmod, copyFile, mkdir, readdir, readFile, rename, rm, writeFile,
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const LOCK = "assets.lock.json";
 const FOLDER = "assets";
@@ -131,7 +132,8 @@ async function push(prune) {
   if (missing.length && !prune) {
     throw new Refused(
       `These are in ${LOCK} but not here:\n${listed(missing)}\n` +
-        "Run assets:pull to get them, or push --prune if you deleted them.",
+        "Run `npm run assets:pull` to get them, or `npm run assets:push -- --prune` " +
+        "if you deleted them.",
     );
   }
   // Nothing new needs no network, so that commits work offline.
@@ -164,7 +166,8 @@ async function pull(force) {
   if (unsaved.length && !force) {
     throw new Refused(
       `These have changes that were never pushed:\n${listed(unsaved)}\n` +
-        "Copy them elsewhere or push them, or pull --force to lose the changes.",
+        "Copy them elsewhere or push them, or `npm run assets:pull -- --force` to lose " +
+        "the changes.",
     );
   }
   for (const [path, hash] of wanted) {
@@ -182,19 +185,24 @@ async function pull(force) {
   }
 }
 
+/** What marks a hook as this tool's own, to be replaced when it changes. */
+const MARK = "# Uploads changed assets and records them in this commit.";
+
 /** A pre-commit hook that pushes, so that a commit never names unstored files. */
 async function installHook() {
   await readLock();
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
   const hook = resolve(git("rev-parse", "--git-path", "hooks/pre-commit"));
-  const script = relative(git("rev-parse", "--show-toplevel"), fileURLToPath(import.meta.url));
+  // Git runs hooks at the top of the repository, which may be above the game.
+  const folder = git("rev-parse", "--show-prefix") || ".";
   const text = `#!/bin/sh
-# Uploads changed assets and records them in this commit.
+${MARK}
+cd "${folder}" || exit 1
 [ -d ${FOLDER} ] || exit 0
-node "${script.split(sep).join("/")}" push && git add ${LOCK}
+node_modules/.bin/bruin-assets push && git add ${LOCK}
 `;
   const existing = await readFile(hook, "utf8").catch(() => null);
-  if (existing !== null && existing !== text) {
+  if (existing !== null && !existing.includes(MARK)) {
     throw new Refused(`There is already a hook at ${hook}; add the push to it by hand`);
   }
   await mkdir(dirname(hook), { recursive: true });

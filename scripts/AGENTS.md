@@ -9,7 +9,6 @@
 | `make-bruin.mjs` | Sculpts the Bruin mascot from the logo into `assets/bruin.glb` | `node scripts/make-bruin.mjs` |
 | `sculpt.mjs` | Distance shapes, surface meshing, tubes and rotations for sculpting in code | imported by `make-bruin.mjs` |
 | `gltf-writer.mjs` | Minimal glTF and PNG writer (`GltfBuilder`, `png`) | also used by `tests/fixtures.mjs` |
-| `assets.mjs` | Keeps a game's `assets/` in S3, versioned by `assets.lock.json` | from a game's folder: see [../AGENTS.md](../AGENTS.md) |
 
 ## Making models for a game
 

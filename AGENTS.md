@@ -55,8 +55,10 @@ from here, so the engine is `../../game-engine` from a game. A game consumes the
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk",
-    "assets:push": "node ../../game-engine/scripts/assets.mjs push",
-    "assets:pull": "node ../../game-engine/scripts/assets.mjs pull"
+    "assets:status": "bruin-assets status",
+    "assets:push": "bruin-assets push",
+    "assets:pull": "bruin-assets pull",
+    "assets:hook": "bruin-assets install-hook"
   },
   "dependencies": { "bruin-engine": "file:../../game-engine/sdk" },
   "devDependencies": { "typescript": "^7.0.2", "vite": "^8.4.0" }
@@ -203,14 +205,16 @@ A new game's `.gitignore` lists `assets/` and `build/`, and its folder holds:
 Take the bucket's name from another game's `assets.lock.json`. Then:
 
 ```sh
-node ../../game-engine/scripts/assets.mjs install-hook  # once a clone: push on commit
+npm run assets:hook   # once a clone: push on commit
 npm run assets:pull   # after cloning, or checking out another commit
 npm run assets:push   # upload what changed and update the lock; the hook does this
-node ../../game-engine/scripts/assets.mjs status        # what differs from the lock
+npm run assets:status # what differs from the lock
 ```
 
-This needs the AWS CLI, signed in. `push --prune` records deletions, and `pull
---force` discards changes that were never pushed. Deploying should push first.
+The `bruin-assets` command comes with the `bruin-engine` package, so run
+`npm install` first. It needs the AWS CLI, signed in. `npm run assets:push --
+--prune` records deletions, and `npm run assets:pull -- --force` discards changes
+that were never pushed. Deploying should push first.
 Never put a large file in Git, and never ship `assets/source`. A hand edit turns
 a generated file into an original: move it to `assets/source/`.
 

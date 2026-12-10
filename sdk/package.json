@@ -24,7 +24,11 @@
       "default": "./dist/runtime.js"
     }
   },
+  "bin": {
+    "bruin-assets": "./bin/assets.mjs"
+  },
   "files": [
+    "bin",
     "dist",
     "wasm",
     "SCENES.md",

@@ -31,6 +31,7 @@ only a browser can. Do not add logic here.
 | `src/gamepad.ts` | `engine.input.gamepad` |
 | `src/buttons.ts` | Pressed and released bookkeeping for both |
 | `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3`, headings, seeded random; also `bruin-engine/math` |
+| `bin/assets.mjs` | The `bruin-assets` command games use for their `assets/` folder: see [../AGENTS.md](../AGENTS.md). Plain Node, shipped as it is |
 | `dist/`, `wasm/` | Generated (`npm run build:sdk`, `build:wasm`). Do not edit |
 
 Every option is documented on its TypeScript type: read the source file when

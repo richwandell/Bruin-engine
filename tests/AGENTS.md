@@ -11,7 +11,7 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
 | `studio.mjs` | Drives Bruin Studio with a pretend project folder and camera |
 | `studio.test.mjs` | The studio's recording, path and rotation logic, in Node |
-| `assets.test.mjs` | `scripts/assets.mjs`, with a folder standing in for S3 |
+| `assets.test.mjs` | `sdk/bin/assets.mjs` (`bruin-assets`), with a folder standing in for S3 |
 | `output/` | Screenshots and scratch files (gitignored) |
 
 ## Run (from the repository root)

@@ -1,15 +1,15 @@
-// scripts/assets.mjs, with a folder standing in for the S3 bucket.
+// The bruin-assets command, with a folder standing in for the S3 bucket.
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const script = fileURLToPath(new URL("../scripts/assets.mjs", import.meta.url));
+const script = fileURLToPath(new URL("../sdk/bin/assets.mjs", import.meta.url));
 
 /** A game with an empty bucket, and ways to act on it. */
 async function game(context) {
@@ -104,7 +104,10 @@ test("the commit hook records what a commit uses", async (context) => {
   git("init", "-q");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test");
-  await write(".gitignore", "assets/\n");
+  await write(".gitignore", "assets/\nnode_modules/\n");
+  // As npm installs it, which is all the hook may rely on.
+  await mkdir(join(folder, "node_modules", ".bin"), { recursive: true });
+  await symlink(script, join(folder, "node_modules", ".bin", "bruin-assets"));
   await write("assets/a.txt", "one");
   assert.ok(run("install-hook").ok);
   git("add", ".gitignore");
