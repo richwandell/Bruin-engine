@@ -16,6 +16,7 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `skin.rs` | Skinning and joint matrices |
 | `morph.rs` | Setting morph target weights by name; targets live in `geometry.rs` |
 | `face.rs` | Face captures, and performing them on morph targets and a head |
+| `hand.rs` | The standard hand: finger bones by name, poses and grips |
 | `ik.rs` | Limb and aim constraints |
 | `physics.rs` | Rapier world: bodies, colliders, events, interpolation |
 | `character.rs` | Kinematic character controller |
@@ -38,7 +39,7 @@ tested natively: `npm run test:rust` from the repository root, or `cargo test`.
 | `color.rs` | sRGB and linear conversion, hex colors |
 
 Tests are in `mod tests` at the bottom of each file, except `face/tests.rs`,
-`model/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
+`hand/tests.rs`, `model/tests.rs`, `physics/tests.rs`, `scene_file/tests.rs` and
 `tracing/tests.rs`.
 
 ## Rules
@@ -57,8 +58,8 @@ Tests are in `mod tests` at the bottom of each file, except `face/tests.rs`,
   files cannot be read with needs a new `VERSION`.
 - Capture files are untrusted input as well. A change to their format is made in
   `face.rs`, `../../sdk/FACE.md` and the studio's `recording.ts` together.
-- A step restores IK, then the heads performances turned, animates, simulates,
-  performs faces and solves IK. Whatever turns a bone after animation must be
+- A step restores finger joints, IK, then the heads performances turned,
+  animates, simulates, performs faces, solves IK and poses hands. Whatever turns a bone after animation must be
   undone in the reverse order.
 - Reject or ignore non-finite input from callers rather than letting it into the
   simulation.

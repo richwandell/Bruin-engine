@@ -24,6 +24,7 @@
       <nav class="workspaces" role="tablist">
         <button id="tab-editor" role="tab" aria-selected="true" data-icon="scene">Editor</button>
         <button id="tab-capture" role="tab" aria-selected="false" data-icon="face">Face capture</button>
+        <button id="tab-hands" role="tab" aria-selected="false" data-icon="hand">Hands</button>
       </nav>
       <div class="actions">
         <button id="reopen" hidden></button>
@@ -149,11 +150,11 @@
         <section class="panel">
           <header><h4>Camera</h4><span id="tracking"></span></header>
           <div class="body">
-            <div id="mirror">
+            <div id="mirror" class="mirror">
               <video id="camera" muted playsinline></video>
               <canvas id="overlay"></canvas>
               <div class="camera-off" data-icon="face">The camera is off</div>
-              <div id="countdown"></div>
+              <div id="countdown" class="countdown"></div>
             </div>
             <div class="controls">
               <button id="camera-toggle">Start camera</button>
@@ -200,15 +201,71 @@
             </label>
           </div>
         </header>
-        <div id="live"><p id="face-hint" class="empty" hidden></p></div>
+        <div id="live" class="live"><p id="face-hint" class="empty" hidden></p></div>
       </section>
 
       <aside class="panel" id="meters-panel">
         <header><h4>Face shapes</h4></header>
         <div class="scroll">
-          <div id="meters">
+          <div id="meters" class="meters">
             <p class="empty">Start the camera to see the strength of each shape. A dot marks
               the shapes the model has.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <main id="hands" class="workspace" hidden>
+      <aside class="capture-side">
+        <section class="panel">
+          <header><h4>Camera</h4><span id="hand-tracking"></span></header>
+          <div class="body">
+            <div id="hand-mirror" class="mirror">
+              <video id="hand-camera" muted playsinline></video>
+              <canvas id="hand-overlay"></canvas>
+              <div class="camera-off" data-icon="hand">The camera is off</div>
+              <div id="hand-countdown" class="countdown"></div>
+            </div>
+            <label class="choice">My hand
+              <select id="hand-side">
+                <option value="right">Right</option>
+                <option value="left">Left</option>
+              </select>
+            </label>
+            <div class="controls two">
+              <button id="hand-toggle">Start camera</button>
+              <button id="hand-calibrate" disabled>Calibrate</button>
+            </div>
+            <p id="hand-status" role="status">The camera is off.</p>
+          </div>
+        </section>
+        <section class="panel grow">
+          <header><h4>Trying it out</h4></header>
+          <div class="scroll">
+            <ol class="steps">
+              <li>Show one hand to the camera, palm toward it, filling a good part of the
+                picture.</li>
+              <li><b>Calibrate</b> with your hand open and flat.</li>
+              <li>Make a fist, point, count and wave, and see how closely the hand follows.</li>
+            </ol>
+            <p class="private">The video stays on this computer. Nothing is recorded here yet, and
+              this page is blocked from contacting other servers.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="panel" id="hand-panel">
+        <header class="document">
+          <h2>Test hand</h2>
+        </header>
+        <div id="hand-live" class="live"></div>
+      </section>
+
+      <aside class="panel">
+        <header><h4>Finger bends</h4></header>
+        <div class="scroll">
+          <div id="hand-meters" class="meters">
+            <p class="empty">Start the camera to see how bent each joint is.</p>
           </div>
         </div>
       </aside>

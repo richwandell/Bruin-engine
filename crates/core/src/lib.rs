@@ -12,6 +12,7 @@ pub mod culling;
 pub mod environment;
 pub mod face;
 pub mod geometry;
+pub mod hand;
 pub mod ik;
 pub mod input;
 pub mod instance;

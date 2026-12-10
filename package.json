@@ -8,8 +8,8 @@
     "studio"
   ],
   "scripts": {
-    "setup": "./scripts/setup.sh && npm install",
-    "build:wasm": "./scripts/build-wasm.sh",
+    "setup": "node scripts/setup.mjs && npm install",
+    "build:wasm": "node scripts/build-wasm.mjs",
     "build:sdk": "npm run build -w bruin-engine",
     "build": "npm run build:wasm && npm run build:sdk && npm run build -w orb-collector -w character-animation -w courtyard -w bruin-studio",
     "dev": "npm run dev:orbs",
@@ -17,6 +17,7 @@
     "dev:character": "npm run build:wasm && npm run build:sdk && npm run dev -w character-animation",
     "dev:courtyard": "npm run build:wasm && npm run build:sdk && npm run dev -w courtyard",
     "dev:studio": "npm run build:wasm && npm run build:sdk && npm run dev -w bruin-studio",
+    "record": "./scripts/record-audio.swift",
     "test:rust": "cargo test",
     "test:sdk": "npm run build:sdk && node --test \"tests/*.test.mjs\"",
     "test:browser": "npm run build && node tests/smoke.mjs",

@@ -49,6 +49,13 @@ import {
 } from "./resources.js";
 import { FaceCapture, type FacePerformance, type LoadFaceOptions } from "./face.js";
 import { FaceSounds } from "./face-sound.js";
+import {
+  Hand,
+  measureHand,
+  type CreateHandOptions,
+  type HandMeasurement,
+  type MeasureHandOptions,
+} from "./hand.js";
 import { loadBruin } from "./runtime.js";
 
 export interface EngineOptions {
@@ -522,6 +529,31 @@ export class Engine {
   exportScene(options: ExportSceneOptions = {}): Promise<SceneExport> {
     this.assertAlive();
     return exportScene(this.#core, this.#postProcessing, options);
+  }
+
+  // ----- hands ---------------------------------------------------------------
+
+  /**
+   * The fingers of a hand, to pose or to close round things. `bone` is the hand
+   * bone, with finger bones below it named like `Index1`. Create it while the
+   * model is in its rest pose, such as right after instantiating.
+   */
+  createHand(bone: Entity, { side, thickness }: CreateHandOptions = {}): Hand {
+    const code = side === "left" ? 0 : side === "right" ? 1 : -1;
+    return new Hand(this.#core, this.#core.create_hand(bone.id, code, thickness));
+  }
+
+  /**
+   * Reads the pose of a hand from the 21 points a tracker such as MediaPipe's
+   * Hand Landmarker finds, to give to `hand.pose`. `side` is whose hand it is.
+   */
+  measureHand(
+    points: readonly { x: number; y: number; z: number }[],
+    side: "left" | "right",
+    options: MeasureHandOptions = {},
+  ): HandMeasurement {
+    this.assertAlive();
+    return measureHand(this.#core, points, side, options);
   }
 
   // ----- inverse kinematics ------------------------------------------------

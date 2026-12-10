@@ -64,6 +64,18 @@ export type {
   WaterOptions,
 } from "./resources.js";
 export { FaceCapture, FacePerformance } from "./face.js";
+export { Hand } from "./hand.js";
+export type {
+  CreateHandOptions,
+  Digit,
+  DigitPose,
+  GripOptions,
+  HandChange,
+  Handle,
+  HandMeasurement,
+  MeasureHandOptions,
+  HandPose,
+} from "./hand.js";
 export type {
   FaceHandler,
   FaceOptions,

@@ -2,6 +2,7 @@
 // and record face performances into it.
 
 import type { Entity } from "bruin-engine";
+import { HandPanel } from "./capture/hands.js";
 import { CapturePanel } from "./capture/panel.js";
 import { byId, count, element, message, size } from "./dom.js";
 import { CAPTURES } from "./capture/recording.ts";
@@ -19,7 +20,8 @@ import { fileIcon, icon, type IconName } from "./ui/icons.js";
 import { Viewport } from "./viewport.js";
 
 type Stage = "home" | "viewport" | "preview";
-type Workspace = "editor" | "capture";
+type Workspace = "editor" | "capture" | "hands";
+const WORKSPACES: readonly Workspace[] = ["editor", "capture", "hands"];
 
 /** The file open in the editor. */
 interface Open {
@@ -60,6 +62,19 @@ const capture = new CapturePanel({
       neutralHead: neutral?.head,
     });
   },
+});
+
+/** The test hand on screen mirrors the performer's, so it is the other one. */
+const mirrored = () => (hands.side === "right" ? "left" : "right");
+
+const hands: HandPanel = new HandPanel({
+  measure: (seen, side, neutral) =>
+    viewport.engine?.measureHand(seen.world, side, { neutral }) ?? null,
+  perform: (pose) => {
+    const content = viewport.content;
+    if (content?.kind === "hand") content.hand.pose(pose, { fade: 0 });
+  },
+  sideChanged: () => void attempt(() => viewport.showHand(mirrored())),
 });
 
 /** Runs what a click asked for, logging what went wrong. Cancelling is fine. */
@@ -118,6 +133,7 @@ async function search(of: Project, wanted: (path: string) => boolean): Promise<s
 async function showProject(opened: Project): Promise<void> {
   request++;
   capture.stopCamera();
+  hands.stopCamera();
   closeFile();
   project = opened;
   viewed = null;
@@ -252,7 +268,7 @@ async function openFile(path: string, keepView = false): Promise<void> {
     }
     if (!current()) return;
     viewed = path;
-    const content = viewport.content!;
+    const content = viewport.opened!;
     inspector.offer(await recordings(of));
     await hierarchy.refresh(baseName(path));
     if (content.kind === "scene") {
@@ -305,12 +321,12 @@ setInterval(() => void attempt(watch), 1000);
 /** Selects an entity, or the scene itself. */
 function select(entity: Entity | null, reveal: boolean): void {
   viewport.select(entity);
-  const content = viewport.content;
+  const content = viewport.opened;
   const file = content?.kind === "model" && entity === content.root && open;
   if (entity) {
     inspector.entity(entity, hierarchy.entry(entity), file ? baseName(file.path) : undefined);
   }
-  else if (viewport.content?.kind === "scene") inspector.scene();
+  else if (viewport.opened?.kind === "scene") inspector.scene();
   else inspector.clear();
   if (reveal) void hierarchy.reveal(entity);
 }
@@ -318,7 +334,7 @@ function select(entity: Entity | null, reveal: boolean): void {
 viewport.onPick = (picked) => {
   // A click on part of a model chooses the scene's own entity that holds it.
   let entity = picked;
-  if (viewport.content?.kind === "scene") {
+  if (viewport.opened?.kind === "scene") {
     while (entity && !hierarchy.entry(entity)) entity = entity.parent;
   }
   select(entity, true);
@@ -337,12 +353,12 @@ viewport.onStats = ({ fps, entities, draws, triangles }) => {
 };
 
 function playButtons(): void {
-  const scene = viewport.content?.kind === "scene";
+  const scene = viewport.opened?.kind === "scene";
   const button = byId<HTMLButtonElement>("play");
   button.replaceChildren(icon(viewport.playing ? "pause" : "play"));
   button.title = viewport.playing ? "Pause (Space)" : "Play (Space)";
   button.setAttribute("aria-pressed", String(viewport.playing));
-  button.disabled = !viewport.content;
+  button.disabled = !viewport.opened;
   byId<HTMLButtonElement>("stop").disabled = !scene;
   byId("grid").setAttribute("aria-pressed", String(viewport.gridVisible));
   byId("fog").hidden = !viewport.hasFog;
@@ -451,20 +467,24 @@ async function setWorkspace(next: Workspace): Promise<void> {
   if (next === workspace) return;
   workspace = next;
   request++;
-  for (const name of ["editor", "capture"]) {
+  for (const name of WORKSPACES) {
     byId(name).hidden = name !== next;
     byId(`tab-${name}`).setAttribute("aria-selected", String(name === next));
   }
   // There is one 3D view, which moves to whichever screen is showing.
   const canvas = byId("viewport");
   byId("scene-error").hidden = true;
+  // A camera is never left on out of sight.
+  if (next !== "capture") capture.stopCamera();
+  if (next !== "hands") hands.stopCamera();
   if (next === "capture") {
     byId("live").prepend(canvas);
     viewport.clear();
     await enterCapture();
+  } else if (next === "hands") {
+    byId("hand-live").prepend(canvas);
+    await viewport.showHand(mirrored());
   } else {
-    // The camera is never left on out of sight.
-    capture.stopCamera();
     byId("viewport-host").prepend(canvas);
     viewport.clear();
     if (open) await openFile(open.path);
@@ -494,6 +514,7 @@ function wire(): void {
   byId("sample").onclick = () => void attempt(async () => showProject(await sampleProject()));
   byId("tab-editor").onclick = () => void attempt(() => setWorkspace("editor"));
   byId("tab-capture").onclick = () => void attempt(() => setWorkspace("capture"));
+  byId("tab-hands").onclick = () => void attempt(() => setWorkspace("hands"));
 
   byId("play").onclick = togglePlay;
   byId("stop").onclick = () => void attempt(stop);
@@ -620,8 +641,9 @@ declare global {
       open(root: FileSystemDirectoryHandle): Promise<void>;
       viewport: Viewport;
       capture: CapturePanel;
+      hands: HandPanel;
     };
   }
 }
 
-window.studio = { open: (root) => showProject(new Project(root)), viewport, capture };
+window.studio = { open: (root) => showProject(new Project(root)), viewport, capture, hands };

@@ -128,7 +128,7 @@ export class Inspector {
   }
 
   scene(): void {
-    const content = this.viewport.content;
+    const content = this.viewport.opened;
     if (content?.kind !== "scene") return this.clear();
     this.#live = null;
     this.#sliders.clear();
@@ -168,7 +168,7 @@ export class Inspector {
 
   /** `name` is what to call it if it has none. */
   entity(entity: Entity, entry: SceneDocumentEntity | undefined, name = "(unnamed)"): void {
-    const content = this.viewport.content;
+    const content = this.viewport.opened;
     if (!entity.alive || !content) return this.clear();
     this.#sliders.clear();
     const document = content.kind === "scene" ? content.document : null;

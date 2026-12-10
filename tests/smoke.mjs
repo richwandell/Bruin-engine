@@ -714,6 +714,58 @@ try {
     assert.equal(result.muted, null);
   });
 
+  await check("a hand poses its fingers and closes round what it is given", async () => {
+    const result = await page.evaluate(() => {
+      const { engine } = window.game;
+      const bone = (name, parent, position) => engine.spawn({ name, parent, position });
+      const wrist = bone("RightHand", undefined, [0, 1, 0]);
+      for (const [finger, z] of [["Index", 0.09], ["Middle", 0.03], ["Ring", -0.03]]) {
+        let at = bone(`${finger}1`, wrist, [-0.2, 0, z]);
+        for (let i = 2; i <= 4; i++) at = bone(`${finger}${i}`, at, [-0.1, 0, 0]);
+      }
+      const hand = engine.createHand(wrist);
+      const tip = () => wrist.find("Index4").worldPosition;
+      const straight = tip();
+      hand.pose({ index: 0.5 }, { fade: 0 });
+      engine.step(0.016);
+      const posed = tip();
+      const can = engine.spawn({ mesh: engine.createCylinder({ radiusTop: 0.07, radiusBottom: 0.07, height: 0.4 }) });
+      hand.grip(can, { from: [0, -0.2, 0], to: [0, 0.2, 0], radius: 0.07 }, { fade: 0.5 });
+      engine.step(0.25);
+      const halfway = hand.curl("middle")[1];
+      engine.step(0.25);
+      const out = {
+        digits: hand.digits,
+        straight,
+        posed,
+        halfway,
+        held: hand.curl("middle"),
+        parent: can.parent === wrist,
+        below: can.worldPosition[1] < 1,
+      };
+      hand.relax({ fade: 0 });
+      engine.step(0.016);
+      out.relaxed = tip();
+      let error = "";
+      try {
+        hand.pose({ toe: 1 });
+      } catch (thrown) {
+        error = thrown.message;
+      }
+      out.error = error;
+      hand.destroy();
+      wrist.destroy();
+      return out;
+    });
+    assert.deepEqual(result.digits, ["index", "middle", "ring"]);
+    assert.ok(result.posed[1] < result.straight[1] - 0.1, JSON.stringify(result));
+    assert.ok(result.held[1] > 0.3, JSON.stringify(result));
+    assert.ok(result.halfway > 0 && result.halfway < result.held[1], JSON.stringify(result));
+    assert.ok(result.parent && result.below, JSON.stringify(result));
+    assert.ok(Math.abs(result.relaxed[1] - 1) < 1e-5, JSON.stringify(result));
+    assert.match(result.error, /no digit "toe"/);
+  });
+
   await check("bad models are rejected without leaking or breaking the engine", async () => {
     const result = await page.evaluate(async () => {
       const { engine } = window.game;

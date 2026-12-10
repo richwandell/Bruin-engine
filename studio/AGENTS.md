@@ -18,6 +18,9 @@ Opening a folder needs Chrome or Edge (the File System Access API).
   middle, console and assets below it, the inspector on the right. A scene or
   model is drawn in the 3D view; anything else gets a preview; with nothing
   open there is a welcome page or the project's front page.
+- **Hands:** the camera drives a test hand, to judge how well a webcam follows
+  fingers. It records nothing yet. The test hand is the mirror of the
+  performer's.
 - **Face capture:** camera and recordings, a model following the face, and a
   meter for each shape. Only models with morph targets are offered.
 
@@ -42,6 +45,8 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
 | `src/capture/recording.ts` | The capture format, calibration, saving names |
 | `src/capture/panel.ts` | Camera, calibrate, record, meters |
 | `src/capture/microphone.ts` | The sound recorded with a take, when asked for |
+| `src/capture/hands.ts`, `hand-tracker.ts` | The Hands screen, and MediaPipe Hand Landmarker. The engine turns its points into a pose (`engine.measureHand`) |
+| `src/capture/test-hand.ts` | Loads the hand it drives: the WebXR generic hand (MIT), whose joints `hands.mjs` chains for `setup.mjs` |
 | `src/capture/performer.ts` | Has a model perform, live or from a recording, with the engine |
 | `setup.mjs` | Fills `public/`, which Git ignores: the sample project, and MediaPipe's wasm and face model (downloaded, checksummed) |
 

@@ -5,6 +5,7 @@ import {
   Engine,
   MeshBuilder,
   type Entity,
+  type Hand,
   type FogOptions,
   type Material,
   type Mesh,
@@ -15,6 +16,7 @@ import {
   type Vec3,
 } from "bruin-engine";
 import { Performer } from "./capture/performer.js";
+import { loadTestHand, type TestHand } from "./capture/test-hand.js";
 
 /** What a scene file holds, as far as the studio looks into it. */
 export interface SceneDocumentEntity {
@@ -41,9 +43,13 @@ export interface SceneDocument {
   entities?: SceneDocumentEntity[];
 }
 
+/** What the editor can open from a project: not the studio's own test hand. */
+export type Opened = Exclude<Content, { kind: "hand" }>;
+
 export type Content =
   | { kind: "scene"; asset: SceneAsset; instance: SceneInstance; document: SceneDocument }
-  | { kind: "model"; model: Model; root: Entity };
+  | { kind: "model"; model: Model; root: Entity }
+  | { kind: "hand"; model: TestHand; hand: Hand };
 
 /** Where the editor's camera is: turned about a target, some distance off. */
 interface Orbit {
@@ -118,6 +124,11 @@ export class Viewport {
     this.engine?.environment.setFog(this.#fogOn ? fog : null);
   }
 
+  /** The project's file being shown, if one is. */
+  get opened(): Opened | null {
+    return this.content?.kind === "hand" ? null : this.content;
+  }
+
   async ready(): Promise<Engine> {
     this.#creating ??= Engine.create(this.canvas).then((engine) => {
       this.engine = engine;
@@ -182,6 +193,23 @@ export class Viewport {
     this.#run();
   }
 
+  /** Shows the test hand, which `content.hand` poses. */
+  async showHand(side: "left" | "right"): Promise<void> {
+    const request = ++this.#request;
+    const engine = await this.ready();
+    if (request !== this.#request) return;
+    const model = await loadTestHand(engine, side);
+    if (request !== this.#request) return model.destroy();
+    this.clear();
+    this.#neutralLight(engine);
+    const hand = engine.createHand(model.wrist);
+    this.content = { kind: "hand", model, hand };
+    this.#home = { yaw: 0, pitch: 0.1, distance: 1.7, target: [0, 0.2, 0], fov: 0.45 };
+    this.#orbit = { ...this.#home };
+    this.playing = true;
+    this.#run();
+  }
+
   /** Empties the view, and drops anything still loading. */
   clear(): void {
     this.#request++;
@@ -200,6 +228,9 @@ export class Viewport {
     if (content?.kind === "scene") {
       content.instance.destroy();
       content.asset.destroy();
+    } else if (content?.kind === "hand") {
+      content.hand.destroy();
+      content.model.destroy();
     } else if (content) {
       content.root.destroy();
       content.model.destroy();

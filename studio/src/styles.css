@@ -416,29 +416,32 @@ table.capture canvas { display: block; width: 100%; height: 36px; background: va
 
 /* ----- face capture -------------------------------------------------------- */
 
-#capture { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr) minmax(260px, 310px); gap: 8px; }
+#capture, #hands { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr) minmax(260px, 310px); gap: 8px; }
 .capture-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .capture-side .panel { flex: none; }
 .capture-side .panel.grow { flex: 1; min-height: 120px; }
 .capture-side .body { display: grid; gap: 10px; padding: 10px; }
 #tracking { margin-left: auto; color: var(--muted); font-size: 11.5px; }
-#mirror {
+.mirror {
   position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 9px;
   background: radial-gradient(circle at 50% 30%, #2a2540, #0b0a11);
 }
 /* Shown as a mirror. The tracker sees the camera's own picture. */
-#camera, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+.mirror video, .mirror canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
 .camera-off {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 8px; color: var(--muted);
 }
 .camera-off .icon { width: 34px; height: 34px; stroke-width: 1.2; }
-#mirror.live .camera-off { display: none; }
-#countdown {
+.mirror.live .camera-off { display: none; }
+.countdown {
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
   font-size: 76px; font-weight: 800; text-shadow: 0 4px 24px #000, 0 0 40px var(--accent);
 }
 .controls { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; }
+.controls.two { grid-template-columns: 1fr 1fr; }
+.choice { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meters h3 { text-transform: capitalize; }
 .controls button { padding: 0 6px; height: 34px; }
 #status { color: var(--soft); font-size: 12px; }
 #saved:empty { display: none; }
@@ -470,25 +473,25 @@ table.capture canvas { display: block; width: 100%; height: 36px; background: va
 .gain { display: flex; align-items: center; gap: 8px; }
 .gain input { width: 90px; }
 .gain output { width: 2.2em; font-variant-numeric: tabular-nums; }
-#live { flex: 1; min-height: 0; position: relative; background: var(--ink); }
-#live #viewport { position: absolute; inset: 0; }
+.live { flex: 1; min-height: 0; position: relative; background: var(--ink); }
+.live #viewport { position: absolute; inset: 0; }
 #face-hint { position: absolute; inset: auto 0 14px; text-align: center; }
-#meters { padding: 4px 12px 14px; }
-#meters .empty { padding: 8px 0; }
-#meters h3 { margin: 12px 0 5px; font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
-#meters ul { list-style: none; margin: 0; padding: 0; }
-#meters li { display: grid; grid-template-columns: minmax(0, 10.5em) 1fr 2.6em; align-items: center; gap: 8px; height: 19px; font-size: 11.5px; }
-#meters li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
-#meters li.in-model span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--green); }
-#meters li.weak { opacity: 0.55; }
-#meters b { height: 6px; background: var(--raised); border-radius: 6px; overflow: hidden; }
-#meters i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--violet), var(--accent)); }
-#meters output { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+.meters { padding: 4px 12px 14px; }
+.meters .empty { padding: 8px 0; }
+.meters h3 { margin: 12px 0 5px; font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.meters ul { list-style: none; margin: 0; padding: 0; }
+.meters li { display: grid; grid-template-columns: minmax(0, 10.5em) 1fr 2.6em; align-items: center; gap: 8px; height: 19px; font-size: 11.5px; }
+.meters li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+.meters li.in-model span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--green); }
+.meters li.weak { opacity: 0.55; }
+.meters b { height: 6px; background: var(--raised); border-radius: 6px; overflow: hidden; }
+.meters i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--violet), var(--accent)); }
+.meters output { font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
 
 /* ----- narrower windows ----------------------------------------------------- */
 
 @media (max-width: 1100px) {
   :root { --left: 220px; --right: 260px; }
   .brand span, .hint { display: none; }
-  #capture { grid-template-columns: 300px minmax(0, 1fr) 240px; }
+  #capture, #hands { grid-template-columns: 300px minmax(0, 1fr) 240px; }
 }

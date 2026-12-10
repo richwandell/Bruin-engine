@@ -31,3 +31,7 @@ dist/
 # Face tracker files fetched by studio/setup.mjs
 /studio/public/mediapipe/
 /studio/public/sample/
+/studio/public/hands/
+
+# Audio recorded by scripts/record-audio.swift
+/recordings/

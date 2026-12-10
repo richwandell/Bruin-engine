@@ -18,7 +18,10 @@ import { fixtures } from "./fixtures.mjs";
 const root = fileURLToPath(new URL("../studio", import.meta.url));
 const output = fileURLToPath(new URL("./output", import.meta.url));
 await mkdir(output, { recursive: true });
-for (const needed of ["mediapipe/face_landmarker.task", "sample/manifest.json"]) {
+for (const needed of [
+  "mediapipe/face_landmarker.task", "mediapipe/hand_landmarker.task", "sample/manifest.json",
+  "hands/right.glb",
+]) {
   if (!existsSync(`${root}/dist/${needed}`)) {
     throw new Error("Run: npm run assets -w bruin-studio && npm run build -w bruin-studio");
   }
@@ -662,6 +665,59 @@ try {
     assert.equal(await page.evaluate(() => document.querySelector("#camera").srcObject), null);
     await content("model");
     assert.ok(await page.locator("#viewport-host #viewport").isVisible());
+  });
+
+  await check("the hand tracker loads from this server and drives a test hand", async () => {
+    await page.click("#tab-hands");
+    await page.waitForFunction(() => window.studio.viewport.content?.kind === "hand");
+    await page.click("#hand-toggle");
+    await page.waitForFunction(
+      () => document.querySelector("#hand-tracking").textContent === "No hand found",
+      undefined,
+      { timeout: 90000 },
+    );
+    // The pretend camera shows no hand, so one is described: a right hand,
+    // open, or with its fingers folded into the palm.
+    const bend = () =>
+      page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return window.studio.viewport.content.hand.curl("middle").map((c) => +c.toFixed(2));
+      });
+    await page.evaluate(() => {
+      window.hand = (curl) => {
+        // The camera sees y downward and z away from itself.
+        const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+        for (let i = 1; i <= 4; i++) world[i] = { x: 0.021 * i, y: -0.013 * i, z: 0 };
+        [0.03, 0.01, -0.01, -0.03].forEach((x, finger) => {
+          const start = 5 + finger * 4;
+          const length = Math.hypot(x, 0.09);
+          world[start] = { x, y: -0.09, z: 0 };
+          let turned = 0;
+          let at = world[start];
+          [[0.04, 1.5], [0.025, 1.75], [0.02, 1.35]].forEach(([bone, full], joint) => {
+            turned += curl * full;
+            at = {
+              x: at.x + (x / length) * Math.cos(turned) * bone,
+              y: at.y - (0.09 / length) * Math.cos(turned) * bone,
+              // The palm faces the camera, so fingers fold toward it.
+              z: at.z - Math.sin(turned) * bone,
+            };
+            world[start + joint + 1] = at;
+          });
+        });
+        return { world, image: world.map((p) => ({ x: 0.5 + p.x * 3, y: 0.7 + p.y * 3 })) };
+      };
+      window.studio.hands.feed(window.hand(0));
+    });
+    assert.deepEqual(await bend(), [0, 0, 0]);
+    await page.evaluate(() => {
+      for (let i = 0; i < 12; i++) window.studio.hands.feed(window.hand(0.8));
+    });
+    for (const curl of await bend()) assert.ok(Math.abs(curl - 0.8) < 0.02, `bent ${curl}`);
+    await shot("hands");
+    assert.equal(await page.locator("#hand-meters li").count(), 15);
+    await page.click("#tab-editor");
+    assert.equal(await page.evaluate(() => window.studio.hands.cameraOn), false);
   });
 
   await check("a saved recording is shown over time", async () => {

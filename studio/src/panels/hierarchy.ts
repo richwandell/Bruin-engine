@@ -24,7 +24,7 @@ export class Hierarchy {
 
   /** Lists what the viewport holds now. */
   async refresh(name: string): Promise<void> {
-    const content = this.viewport.content;
+    const content = this.viewport.opened;
     this.#entries.clear();
     this.#keys.clear();
     byId("hierarchy-empty").hidden = content !== null;
@@ -59,10 +59,10 @@ export class Hierarchy {
 
   /** Opens the tree down to an entity and marks it. */
   async reveal(entity: Entity | null): Promise<void> {
-    if (!entity) return this.#tree.select(this.viewport.content?.kind === "scene" ? "scene" : null);
+    if (!entity) return this.#tree.select(this.viewport.opened?.kind === "scene" ? "scene" : null);
     const chain: Entity[] = [];
     for (let at: Entity | null = entity; at; at = at.parent) chain.unshift(at);
-    const content = this.viewport.content;
+    const content = this.viewport.opened;
     if (!content) return;
     const roots = content.kind === "scene" ? [...content.instance.roots] : [content.root];
     const top = roots.indexOf(chain[0]!);

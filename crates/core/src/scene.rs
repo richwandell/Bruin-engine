@@ -7,6 +7,7 @@ use crate::camera::{look_rotation, Camera, Follow};
 use crate::environment::{Environment, PointLight};
 use crate::face::{FaceCapture, HeadOverride, Performance};
 use crate::geometry::{Aabb, Geometry};
+use crate::hand::{FingerOverride, Hand};
 use crate::ik::{Constraint, Override};
 use crate::instance::ModelAsset;
 use crate::material::Material;
@@ -34,6 +35,7 @@ pub enum SceneError {
     NoSuchCapture(u32),
     NoSuchPerformance(u32),
     NoShapes(u32),
+    NoSuchHand(u32),
     JointCount,
     ShortChain(u32),
     ParentCycle,
@@ -71,6 +73,9 @@ impl fmt::Display for SceneError {
                 f,
                 "entity {id} has no morph targets to perform with, and nothing to turn"
             ),
+            Self::NoSuchHand(id) => {
+                write!(f, "hand {id} does not exist (was its bone destroyed?)")
+            }
             Self::JointCount => write!(f, "a skin needs exactly one entity per joint"),
             Self::ShortChain(id) => write!(
                 f,
@@ -201,6 +206,7 @@ pub struct Scene {
     /// Loaded face captures, which performances share.
     pub captures: Arena<Rc<FaceCapture>>,
     pub performances: Arena<Performance>,
+    pub hands: Arena<Hand>,
     spawned: u64,
     /// Seconds simulated, which drives wind and waves.
     pub time: f64,
@@ -208,6 +214,8 @@ pub struct Scene {
     pub(crate) ik_overrides: Vec<Override>,
     /// Heads that performances turned in the last step.
     pub(crate) face_overrides: Vec<HeadOverride>,
+    /// Finger joints that hands turned in the last step.
+    pub(crate) finger_overrides: Vec<FingerOverride>,
     pub default_material: Material,
     pub camera: Camera,
     pub environment: Environment,
@@ -302,8 +310,18 @@ impl Scene {
         Ok(removed)
     }
 
-    /// Removes animators, constraints and performances whose entities are gone.
+    /// Removes animators, constraints, performances and hands whose entities
+    /// are gone.
     fn drop_orphans(&mut self) {
+        for id in self.hands.handles() {
+            if self
+                .hands
+                .get(id)
+                .is_some_and(|h| !self.entities.contains(h.root))
+            {
+                self.hands.remove(id);
+            }
+        }
         for id in self.performances.handles() {
             if self
                 .performances

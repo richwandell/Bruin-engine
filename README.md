@@ -267,6 +267,23 @@ It advances with the game's frames, eases in and out, and works alongside body
 animation. A take recorded with **Record sound** on plays your voice in time with
 it. See [sdk/FACE.md](sdk/FACE.md).
 
+### Hands and grips
+
+A model with finger bones named like `Index1` has hands that can be posed, and
+that close round what they hold:
+
+```ts
+const hand = engine.createHand(bear.find("RightHand")!);
+hand.grip(can, { from: [0, -0.1, 0], to: [0, 0.1, 0], radius: 0.04 });
+hand.pose({ index: 0.8 }); // pull a trigger while the rest hold on
+hand.pose({ index: 0, middle: 0 }, { fade: 0.4 });
+hand.relax(); // back to the animation
+```
+
+Each finger of a grip closes until it touches the handle, so no object needs an
+animation of its own. The standard hand is a thumb and four fingers; a model may
+have fewer.
+
 ## Gamepads
 
 ```ts

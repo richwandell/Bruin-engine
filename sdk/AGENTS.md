@@ -16,6 +16,7 @@ only a browser can. Do not add logic here.
 | `src/scene.ts` | Scene files: `loadScene`, `SceneAsset`, `SceneInstance` |
 | `src/face.ts` | `FaceCapture`, `FacePerformance` and their options |
 | `src/face-sound.ts` | Playing a capture's sound in time with its performance |
+| `src/hand.ts` | `Hand`: finger poses and grips |
 | `src/animation.ts` | `Animator` |
 | `src/ik.ts` | Limb and aim IK |
 | `src/controller.ts` | `CharacterController` |
@@ -178,6 +179,15 @@ insidePolygon; insideAnyPolygon; distanceToSegment; distanceToLine;
 distanceToLines(lines, { closed, radii }); // -> (x, z) => nearest, for many points
 polygonBounds; polygonArea; averagePoint; pointsAlongLine; orientedBox; trimOutline;
 
+// hands: finger bones below the hand bone, named like Index1 (Thumb1..3, up to
+// three joints; a fourth marks the tip)
+const hand = engine.createHand(model.find("RightHand")!, { side, thickness });
+hand.digits; // of "thumb" "index" "middle" "ring" "little"
+hand.pose({ index: 0.5, thumb: { curl: [0.2, 0.4, 0.4], spread: 0.1 } }, { fade });
+hand.grip(can, { from, to, radius, front }, { fade, place }); // closes until touching
+hand.curl("index"); hand.weight; hand.relax({ fade }); hand.destroy();
+engine.measureHand(points21, "right", { neutral }); // tracker points -> a pose
+
 // animation and IK
 instance.animator?.play(name, { loop, speed, fade, restart }); // .stop({ fade })
 animator.clips; animator.has(name); animator.current; animator.time; animator.paused;
@@ -302,6 +312,17 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   throw, so check `entity.morphs` when a name may be missing. Weights are per
   instance and the game sets them each time they change; clips do not animate
   them. Colliders and ray traced shadows ignore the morphing.
+
+**Hands**
+
+- Create a hand right after instantiating, like aim IK: the bones' pose then is
+  what curl 0 means.
+- `curl` is a share of each joint's full bend, so a pose means the same on any
+  hand. Radians are only for `spread`.
+- A grip is solved when called, against the handle as a straight bar of that
+  radius. Pose a free finger afterwards to move it while the rest hold on.
+- A handle slimmer than the fingers are long grips best; a fat one leaves them
+  open. Animation clips that move finger bones are overridden until `relax`.
 
 **Face performances**
 

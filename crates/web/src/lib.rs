@@ -19,6 +19,7 @@ use bruin_core::environment::{Fog, PointLight, Sky};
 use bruin_core::face::{FaceCapture, FaceOptions, Frame};
 use bruin_core::geometry::Geometry;
 use bruin_core::glam::{EulerRot, Quat, Vec2, Vec3, Vec4};
+use bruin_core::hand::{self, DigitPose, HandPose, Handle};
 use bruin_core::ik::{Kind, Target};
 use bruin_core::input::{Gamepad, Keyboard};
 use bruin_core::material::{Material, Surface, TextureSlot};
@@ -165,6 +166,7 @@ impl Engine {
     /// Advances animation, physics, characters and inverse kinematics, in
     /// that order. Returns `[a, b, started]` collision triples.
     pub fn step(&mut self, dt: f32) -> Vec<u32> {
+        self.scene.restore_hands();
         self.scene.restore_ik();
         self.scene.restore_faces();
         for (animator, clip) in self.scene.animate(dt) {
@@ -178,6 +180,7 @@ impl Engine {
         let faces = self.scene.animate_faces(dt);
         self.faces_finished.extend(faces);
         self.scene.solve_ik();
+        self.scene.animate_hands(dt);
         events
             .into_iter()
             .flat_map(|e| [e.a, e.b, e.started as u32])
@@ -752,6 +755,129 @@ impl Engine {
 
     pub fn stop_face(&mut self, id: u32, fade: f32) -> Result<(), JsError> {
         Ok(self.scene.stop_face(id, fade)?)
+    }
+
+    // ----- hands ---------------------------------------------------------
+
+    /// Sets up the hand whose bone is `root`. `side` is 0 for left, 1 for
+    /// right, or anything else to go by the bone's name.
+    pub fn create_hand(
+        &mut self,
+        root: u32,
+        side: i32,
+        thickness: Option<f32>,
+    ) -> Result<u32, JsError> {
+        let right = match side {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        };
+        Ok(self.scene.add_hand(root, right, thickness)?)
+    }
+
+    /// Reads a pose from a tracked hand's 21 points, as `[curl, curl, curl,
+    /// spread]` for each digit. `neutral`, if not empty, is the open hand's.
+    pub fn measure_hand(
+        &self,
+        points: &[f32],
+        right: bool,
+        neutral: &[f32],
+    ) -> Result<Vec<f32>, JsError> {
+        let (points, rest) = points.as_chunks::<3>();
+        if !rest.is_empty() {
+            return Err(error("a tracked hand's points need three numbers each"));
+        }
+        let points: Vec<Vec3> = points.iter().map(|&p| Vec3::from_array(p)).collect();
+        let neutral: Option<HandPose> = match neutral.len() {
+            0 => None,
+            20 => Some(std::array::from_fn(|i| DigitPose {
+                curl: [neutral[i * 4], neutral[i * 4 + 1], neutral[i * 4 + 2]],
+                spread: neutral[i * 4 + 3],
+            })),
+            _ => return Err(error("a neutral hand needs four numbers a digit")),
+        };
+        let pose = hand::measure_hand(&points, right, neutral.as_ref())?;
+        let digits = pose.iter();
+        Ok(digits
+            .flat_map(|d| [d.curl[0], d.curl[1], d.curl[2], d.spread])
+            .collect())
+    }
+
+    /// The names of the digits a hand has.
+    pub fn hand_digits(&self, id: u32) -> Result<Vec<String>, JsError> {
+        Ok(self.scene.hand(id)?.digits().map(String::from).collect())
+    }
+
+    /// Moves digits, numbered from the thumb, to `[curl, curl, curl, spread]`
+    /// each.
+    pub fn pose_hand(
+        &mut self,
+        id: u32,
+        digits: &[u32],
+        values: &[f32],
+        duration: f32,
+    ) -> Result<(), JsError> {
+        if values.len() != digits.len() * 4 {
+            return Err(error("a hand pose needs four numbers a digit"));
+        }
+        let poses: Vec<(usize, DigitPose)> = digits
+            .iter()
+            .zip(values.as_chunks::<4>().0)
+            .map(|(&which, &[a, b, c, spread])| {
+                let pose = DigitPose {
+                    curl: [a, b, c],
+                    spread,
+                };
+                (which as usize, pose)
+            })
+            .collect();
+        Ok(self.scene.pose_hand(id, &poses, duration)?)
+    }
+
+    pub fn relax_hand(&mut self, id: u32, duration: f32) -> Result<(), JsError> {
+        Ok(self.scene.relax_hand(id, duration)?)
+    }
+
+    /// Closes a hand round a handle of `object`, first putting the object in it
+    /// if `place` is set.
+    #[allow(clippy::too_many_arguments)]
+    pub fn grip_hand(
+        &mut self,
+        id: u32,
+        object: u32,
+        from: Vec<f32>,
+        to: Vec<f32>,
+        radius: f32,
+        front: Option<Vec<f32>>,
+        place: bool,
+        duration: f32,
+    ) -> Result<(), JsError> {
+        let (Some(from), Some(to)) = (triple(Some(from)), triple(Some(to))) else {
+            return Err(error("a handle's ends must have three numbers"));
+        };
+        let handle = Handle {
+            from,
+            to,
+            radius,
+            front: triple(front),
+        };
+        Ok(self.scene.grip_hand(id, object, handle, place, duration)?)
+    }
+
+    /// `[weight]`, then `[curl, curl, curl, spread]` for each of the five digits
+    /// as they are now.
+    pub fn hand_state(&self, id: u32) -> Result<Vec<f32>, JsError> {
+        let hand = self.scene.hand(id)?;
+        let mut out = vec![hand.weight()];
+        for digit in hand.pose() {
+            out.extend(digit.curl);
+            out.push(digit.spread);
+        }
+        Ok(out)
+    }
+
+    pub fn destroy_hand(&mut self, id: u32) -> Result<(), JsError> {
+        Ok(self.scene.remove_hand(id)?)
     }
 
     /// The performances that have reached their ends.
