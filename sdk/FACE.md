@@ -16,6 +16,25 @@ acting.onFinished(() => console.log("done"));
 It advances with `engine.step`, which `engine.run` calls, so a paused game
 pauses the face. It works alongside the body's animation.
 
+## Sound
+
+Turn on **Record sound** in the studio to record your voice with a take. It is
+saved beside the capture, which names it: copy both files to the game, keeping
+the sound file's name (the capture may be renamed). `loadFaceCapture` fetches and
+decodes the sound, and `playFace` plays it in time with the face: it stops when
+the game pauses, follows `speed` and `time`, and ends with the performance. A
+negative speed is silent.
+
+Browsers let a page make sound only after its user has clicked, tapped or typed
+(a gamepad button does not count). Until then the face moves silently, and the
+sound joins in where the face is.
+
+| `loadFaceCapture` option | |
+| --- | --- |
+| `read(path)` | Gets the sound yourself, such as when loading from memory |
+| `baseUrl` | Where it is, when loading from memory |
+| `audio: false` | Load the face alone |
+
 ## What the model needs
 
 Morph targets (Blender's shape keys) with ARKit blend shape names, such as
@@ -37,6 +56,8 @@ rarely report a full one.
 | `speed` | 1 | Below 0 plays backward |
 | `fade` | 0.15 | Seconds to ease in from the face as it is, and back out at the end |
 | `gain` | 1 | Strengthens every shape |
+| `sound` | true | Play the capture's sound, if it has one |
+| `volume` | 1 | How loud, from 0 to 1 |
 | `mirror` | false | Swap sides, as in a mirror. The studio previews this way |
 | `turn` | none | A part that turns as the performer's head did |
 | `pivot` | | The point `turn` turns about, in its own space |
@@ -47,7 +68,8 @@ The result is a `FacePerformance`, also found as `entity.face`:
 | --- | --- |
 | `playing` | False once over, stopped or replaced |
 | `time`, `duration` | Seconds; setting `time` seeks |
-| `speed`, `loop`, `paused`, `gain`, `mirror` | Change them as it plays |
+| `speed`, `loop`, `paused`, `gain`, `mirror`, `volume` | Change them as it plays |
+| `soundPosition` | Seconds into the sound, or `null` while silent |
 | `setTurn(part, pivot?)` | Choose what turns, or `null` |
 | `stop({ fade })` | Eases the face back to how it was. Also `entity.stopFace()` |
 | `onFinished(handler)` | At the end, if `loop` is false |
@@ -96,6 +118,9 @@ The engine does no tracking: Bruin Studio uses MediaPipe's Face Landmarker.
   neutral: number[] | null,      // the relaxed face, which strengths count from
   neutralHead: number[] | null,
   frames: { t: number, weights: number[], head: number[] | null }[],
+  // Optional: a sound file beside this one, and when it starts, in seconds from
+  // the capture's start.
+  audio?: { file: string, offset: number },
 }
 ```
 
@@ -106,4 +131,4 @@ camera). Record with **Calibrate** first: an uncalibrated face keeps whatever
 the tracker read in the performer's relaxed one.
 
 There is no tongue shape, and cheek puff and nose sneer are reported to stay
-near 0. Captures have no sound.
+near 0.

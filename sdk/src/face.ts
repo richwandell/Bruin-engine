@@ -1,6 +1,8 @@
 import type { Engine as Core } from "../wasm/bruin_wasm.js";
 import type { Entity } from "./entity.js";
+import type { FaceSounds } from "./face-sound.js";
 import type { Vec3 } from "./math.js";
+import type { ReadReference } from "./model.js";
 
 /** A loaded face capture, made by Bruin Studio. Play it with `entity.playFace`. */
 export class FaceCapture {
@@ -20,6 +22,10 @@ export class FaceCapture {
     readonly calibrated: boolean,
     /** What tracked it. */
     readonly source: string,
+    /** The sound recorded with it, or null if it has none or it was not loaded. */
+    readonly audio: AudioBuffer | null,
+    /** When that sound starts, in seconds from the capture's start. */
+    readonly audioOffset: number,
   ) {}
 
   /** Frees it. Performances already playing carry on. */
@@ -28,6 +34,18 @@ export class FaceCapture {
     this.#destroyed = true;
     this.core.destroy_face_capture(this.id);
   }
+}
+
+export interface LoadFaceOptions {
+  /** Where its sound is, when loading from memory. Default the capture's own URL. */
+  baseUrl?: string | URL;
+  /**
+   * Used instead of fetching the sound it names. The path is relative to the
+   * capture file.
+   */
+  read?: ReadReference;
+  /** False to load the face alone. Default true. */
+  audio?: boolean;
 }
 
 /** What a face drives, besides its shapes. */
@@ -61,6 +79,10 @@ export interface PlayFaceOptions extends FaceOptions {
    * out when a performance that does not loop ends. Default 0.15.
    */
   fade?: number;
+  /** Play the capture's sound, if it has one. Default true. */
+  sound?: boolean;
+  /** How loud, from 0 to 1. Default 1. */
+  volume?: number;
 }
 
 /** One moment of a tracked face. */
@@ -91,7 +113,24 @@ export class FacePerformance {
     private readonly core: Core,
     /** @internal */
     readonly id: number,
+    private readonly sounds: FaceSounds,
   ) {}
+
+  /** How loud its sound is; 0 if it has none. */
+  get volume(): number {
+    return this.sounds.volume(this.id);
+  }
+  set volume(volume: number) {
+    this.sounds.setVolume(this.id, volume);
+  }
+
+  /**
+   * Where in its sound it is playing now, in seconds, or null while silent: with
+   * no sound, paused, or before the page's user has first clicked or typed.
+   */
+  get soundPosition(): number | null {
+    return this.sounds.position(this.id);
+  }
 
   /** `[time, duration, speed, loop, paused, mirror, gain]`, empty once over. */
   #state(): Float32Array {
@@ -160,7 +199,9 @@ export class FacePerformance {
 
   /** Eases the face back to how it was before, over `fade` seconds. */
   stop({ fade = 0.15 } = {}): void {
-    if (this.playing) this.core.stop_face(this.id, fade);
+    if (!this.playing) return;
+    this.sounds.fade(this.id, fade);
+    this.core.stop_face(this.id, fade);
   }
 
   /** Called when it reaches its end, if it does not loop. Returns an unsubscribe function. */

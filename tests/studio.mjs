@@ -537,7 +537,9 @@ try {
     await page.waitForFunction(
       () => document.querySelector("#face-model").value === "public/shapes/square.glb" &&
         window.studio.viewport.performer.shapes.length === 2);
-    assert.equal(await page.locator("#face-model option").count(), 3);
+    // The robot has no shapes, so it is not offered.
+    assert.deepEqual(await page.locator("#face-model option").allTextContents(),
+      ["public/shapes/square.glb", "public/split/triangle.gltf"]);
     assert.ok(await page.locator("#live #viewport").isVisible(), "the view did not move here");
   });
 
@@ -611,6 +613,49 @@ try {
     await shot("live");
   });
 
+  await check("sound is recorded with a take when asked, and plays in time with it", async () => {
+    await page.locator("label.switch:has(#sound-toggle)").click();
+    await page.click("#record");
+    await page.waitForFunction(() => window.studio.capture.mode === "recording");
+    await page.evaluate(async () => {
+      // As many shapes as the neutral face calibrated above has.
+      const face = { names: ["right", "up", "other"], weights: [0.8, 0.2, 0], head: null, points: [] };
+      for (let i = 0; i < 20; i++) {
+        window.studio.capture.feed(face, performance.now() / 1000);
+        await new Promise((done) => setTimeout(done, 60));
+      }
+    });
+    await page.click("#record");
+    await page.waitForFunction(
+      () => /^Saved .* and their sound/.test(document.querySelector("#status").textContent));
+    const saved = await page.evaluate(async () => {
+      let folder = window.game;
+      for (const name of ["assets", "source", "captures"]) {
+        folder = await folder.getDirectoryHandle(name);
+      }
+      const capture = window.studio.capture.last;
+      const sound = await (await folder.getFileHandle(capture.audio.file)).getFile();
+      return { audio: capture.audio, size: sound.size };
+    });
+    assert.match(saved.audio.file, /^face-\d{8}-\d{6}\.(m4a|webm)$/);
+    assert.ok(saved.size > 1000, `${saved.size} bytes of sound`);
+    assert.ok(Math.abs(saved.audio.offset) < 0.5, `offset ${saved.audio.offset}`);
+
+    const take = page.locator("#takes .take:has(.sounded)");
+    await take.click();
+    await page.waitForFunction(() => window.studio.viewport.performer.soundPosition !== null);
+    const [sound, time] = await page.evaluate(() => {
+      const { performer } = window.studio.viewport;
+      return [performer.soundPosition, performer.target.face.time];
+    });
+    assert.ok(Math.abs(sound - (time - saved.audio.offset)) < 0.2, `${sound} against ${time}`);
+    await take.click();
+    await page.waitForFunction(() => window.studio.viewport.performer.soundPosition === null);
+    await page.locator("label.switch:has(#sound-toggle)").click();
+    console.log(`        recorded ${saved.audio.file.split(".").pop()}, ` +
+      `starting ${saved.audio.offset} s from the first frame`);
+  });
+
   await check("leaving the screen turns the camera off and restores the editor", async () => {
     await page.click("#tab-editor");
     assert.equal(await page.evaluate(() => window.studio.capture.cameraOn), false);
@@ -624,7 +669,7 @@ try {
     for (const path of ["assets", "assets/source", "assets/source/captures"]) {
       await file(path).click();
     }
-    await page.locator("#tree .row", { hasText: /face-\d/ }).click();
+    await page.locator("#tree .row", { hasText: /face-[\d-]+\.json/ }).first().click();
     await page.waitForSelector("table.capture");
     assert.match(await page.textContent("#preview"), /10 frames.*calibrated/);
     await shot("recording");

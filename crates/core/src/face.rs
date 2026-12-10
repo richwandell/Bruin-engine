@@ -12,6 +12,7 @@
 //! panic.
 
 use crate::geometry::Aabb;
+use crate::model::check_uri;
 use crate::scene::{Scene, SceneError};
 use glam::{Mat3, Quat, Vec3};
 use serde::Deserialize;
@@ -67,6 +68,17 @@ struct Document {
     neutral: Option<Vec<f32>>,
     neutral_head: Option<Vec<f32>>,
     frames: Vec<Frame>,
+    audio: Option<FaceAudio>,
+}
+
+/// The sound recorded with a face. The host plays it, in time with the face.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct FaceAudio {
+    /// A sound file, relative to the capture file, or a `data:` URI.
+    pub file: String,
+    /// When the sound starts, in seconds from the capture's start. Below 0 if
+    /// it was already running.
+    pub offset: f32,
 }
 
 /// One moment of a face.
@@ -117,6 +129,7 @@ pub struct FaceCapture {
     weights: Vec<f32>,
     heads: Vec<Option<Quat>>,
     source: String,
+    audio: Option<FaceAudio>,
 }
 
 /// The rotation in a tracker's head matrix. `None` if it has none to speak of.
@@ -218,6 +231,7 @@ impl FaceCapture {
             weights,
             heads,
             source,
+            audio: None,
         })
     }
 
@@ -236,13 +250,29 @@ impl FaceCapture {
         }
         let document: Document =
             serde_json::from_slice(file).map_err(|e| FaceError(e.to_string()))?;
-        Self::new(
+        if let Some(audio) = &document.audio {
+            if !(audio.offset.is_finite() && audio.offset.abs() <= 3600.0) {
+                return invalid("audio.offset must be within an hour of the start");
+            }
+            if audio.file.is_empty() {
+                return invalid("audio.file is empty");
+            }
+            check_uri(&audio.file).map_err(|e| FaceError(format!("audio.file: {e}")))?;
+        }
+        let mut capture = Self::new(
             document.shapes,
             document.neutral,
             document.neutral_head.as_deref(),
             document.frames,
             document.source,
-        )
+        )?;
+        capture.audio = document.audio;
+        Ok(capture)
+    }
+
+    /// The sound that goes with the face, if any was recorded.
+    pub fn audio(&self) -> Option<&FaceAudio> {
+        self.audio.as_ref()
     }
 
     /// Seconds from the start to the last frame.

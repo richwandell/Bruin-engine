@@ -40,7 +40,8 @@ const browser = await chromium.launch({
     ? { executablePath: process.env.CHROME_PATH }
     : { channel: "chrome" }),
   // Lets machines without a usable GPU fall back to software rendering.
-  args: ["--enable-unsafe-swiftshader"],
+  // The second lets a page make sound without a click, as a test has none.
+  args: ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
 });
 
 const problems = [];
@@ -634,6 +635,83 @@ try {
     assert.ok(result.carried, "a destroyed capture carries on where it plays");
     assert.match(result.gone, /does not exist/);
     assert.equal(result.left, false, "destroying the entity ends its performance");
+  });
+
+  await check("a capture's sound plays in time with its face", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      const model = await engine.loadModel("fixtures/morph.glb");
+      const instance = model.instantiate();
+      // Two seconds of tone, as a sound file.
+      const rate = 8000;
+      const wav = new DataView(new ArrayBuffer(44 + rate * 4));
+      const text = (at, s) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+      text(0, "RIFF"); wav.setUint32(4, 36 + rate * 4, true); text(8, "WAVEfmt ");
+      wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+      wav.setUint32(24, rate, true); wav.setUint32(28, rate * 2, true);
+      wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); text(36, "data");
+      wav.setUint32(40, rate * 4, true);
+      for (let i = 0; i < rate * 2; i++) wav.setInt16(44 + i * 2, Math.sin(i / 3) * 3000, true);
+      const capture = new TextEncoder().encode(JSON.stringify({
+        format: "bruin-face-capture",
+        version: 1,
+        shapes: ["right"],
+        frames: [{ t: 0, weights: [0] }, { t: 2, weights: [1] }],
+        audio: { file: "voice.wav", offset: 0.2 },
+      }));
+      const asked = [];
+      const read = async (path) => (asked.push(path), new Blob([wav.buffer]));
+      const line = await engine.loadFaceCapture(capture, { read });
+      const silent = await engine.loadFaceCapture(capture, { audio: false });
+      const refused = await engine
+        .loadFaceCapture(capture, { read: async () => new Blob(["not sound"]) })
+        .then(() => "loaded", (e) => e.message);
+      await new Promise((done) => setTimeout(done, 200));
+
+      const acting = instance.playFace(line, { fade: 0, volume: 0.5 });
+      const at = () => acting.soundPosition;
+      engine.step(0.05);
+      engine.step(0.05);
+      const early = at();
+      engine.step(0.4);
+      const within = { sound: at(), time: acting.time, volume: acting.volume };
+      engine.step(0);
+      const paused = at();
+      engine.step(0.05);
+      const resumed = at();
+      // A jump in the face moves the sound with it.
+      acting.time = 1.5;
+      engine.step(0.05);
+      const sought = at();
+      acting.stop({ fade: 0 });
+      engine.step(0.05);
+      const stopped = at();
+      const muted = instance.playFace(line, { sound: false });
+      engine.step(0.3);
+      engine.step(0.3);
+      const out = {
+        asked, has: line.audio.duration, none: silent.audio, refused,
+        early, within, paused, resumed, sought, stopped, muted: muted.soundPosition,
+      };
+      instance.destroy();
+      model.destroy();
+      line.destroy();
+      silent.destroy();
+      return out;
+    });
+    assert.deepEqual(result.asked, ["voice.wav"]);
+    assert.ok(Math.abs(result.has - 2) < 0.05, String(result.has));
+    assert.equal(result.none, null);
+    assert.match(result.refused, /sound "voice.wav"/);
+    const near = (a, b) => assert.ok(a !== null && Math.abs(a - b) < 0.1, `${a} is not ${b}`);
+    assert.equal(result.early, null, "the sound starts later than the face");
+    near(result.within.sound, result.within.time - 0.2);
+    assert.equal(result.within.volume, 0.5);
+    assert.equal(result.paused, null);
+    near(result.resumed, 0.35);
+    near(result.sought, 1.35);
+    assert.equal(result.stopped, null);
+    assert.equal(result.muted, null);
   });
 
   await check("bad models are rejected without leaking or breaking the engine", async () => {

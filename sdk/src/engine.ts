@@ -19,6 +19,7 @@ import type { Vec3 } from "./math.js";
 import {
   loadModel,
   read,
+  referrer,
   type LoadModelOptions,
   type Model,
   type ModelSource,
@@ -46,7 +47,8 @@ import {
   type MaterialOptions,
   type TextureOptions,
 } from "./resources.js";
-import { FaceCapture, type FacePerformance } from "./face.js";
+import { FaceCapture, type FacePerformance, type LoadFaceOptions } from "./face.js";
+import { FaceSounds } from "./face-sound.js";
 import { loadBruin } from "./runtime.js";
 
 export interface EngineOptions {
@@ -182,6 +184,7 @@ export class Engine {
   #collisionHandlers = new Set<CollisionHandler>();
   #animators = new Map<number, Animator>();
   #faces = new Map<number, FacePerformance>();
+  #faceSounds = new FaceSounds();
   #gravity: Vec3 = [0, -9.81, 0];
   #rayTracing: Required<RayTracingOptions> | null = null;
   #postProcessing: PostProcessing | null = null;
@@ -476,8 +479,11 @@ export class Engine {
    * Loads a face capture made by Bruin Studio (`face-*.json`), to play
    * with `entity.playFace`.
    */
-  async loadFaceCapture(source: ModelSource): Promise<FaceCapture> {
-    const { bytes } = await read(source);
+  async loadFaceCapture(
+    source: ModelSource,
+    options: LoadFaceOptions = {},
+  ): Promise<FaceCapture> {
+    const { bytes, url } = await read(source);
     this.assertAlive();
     const id = this.#core.load_face_capture(bytes);
     const info = JSON.parse(this.#core.face_capture_info(id)) as {
@@ -486,9 +492,26 @@ export class Engine {
       shapes: string[];
       calibrated: boolean;
       source: string;
+      audio: { file: string; offset: number } | null;
     };
     const { duration, shapes, frames, calibrated, source: tracker } = info;
-    return new FaceCapture(this.#core, id, duration, shapes, frames, calibrated, tracker);
+    let audio: AudioBuffer | null = null;
+    if (info.audio && options.audio !== false) {
+      try {
+        const base = options.baseUrl ? new URL(options.baseUrl, document.baseURI) : url;
+        const file = await referrer(base, options.read)(info.audio.file);
+        audio = await this.#faceSounds.context.decodeAudioData(await file.arrayBuffer());
+        this.assertAlive();
+      } catch (error) {
+        if (!this.#destroyed) this.#core.destroy_face_capture(id);
+        const why = error instanceof Error ? error.message : String(error);
+        throw new Error(`Could not load the capture's sound "${info.audio.file}": ${why}`);
+      }
+    }
+    const offset = info.audio?.offset ?? 0;
+    return new FaceCapture(
+      this.#core, id, duration, shapes, frames, calibrated, tracker, audio, offset,
+    );
   }
 
   /**
@@ -571,6 +594,7 @@ export class Engine {
       (ids) => this.#forget(ids),
       (other) => this.#entities.get(other),
       this.#faces,
+      this.#faceSounds,
       id,
     );
     this.#entities.set(id, entity);
@@ -813,6 +837,7 @@ export class Engine {
   stop(): void {
     cancelAnimationFrame(this.#frameRequest);
     this.#frameRequest = 0;
+    this.#faceSounds.silence();
   }
 
   /**
@@ -832,6 +857,7 @@ export class Engine {
       if (this.#destroyed) return;
       this.#faces.get(id)?.finished();
     }
+    if (!this.#destroyed) this.#faceSounds.update(this.#core);
   }
 
   #simulate(dt: number): void {
@@ -916,6 +942,7 @@ export class Engine {
     this.#collisionHandlers.clear();
     this.#animators.clear();
     this.#faces.clear();
+    this.#faceSounds.dispose();
     this.#core.free();
   }
 }

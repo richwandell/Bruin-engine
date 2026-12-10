@@ -48,7 +48,8 @@ No game at hand? **Try the sample scene** on the welcome screen.
   targets. Text, images, sound, video and face recordings are previewed.
 - **Face capture:** record your face with the webcam, using Google's MediaPipe
   Face Landmarker. It saves the strength of each ARKit blend shape and the
-  head's position to `assets/source/captures/` in the project. Video is not saved, and the
+  head's position to `assets/source/captures/` in the project, and your voice if
+  you turn on Record sound. Video is not saved, and the
   page is blocked from contacting other servers. A model with ARKit named
   shapes follows your face live, or performs a recording.
 
@@ -263,7 +264,8 @@ acting.onFinished(() => character.playFace(idleFace));
 ```
 
 It advances with the game's frames, eases in and out, and works alongside body
-animation. Captures have no sound. See [sdk/FACE.md](sdk/FACE.md).
+animation. A take recorded with **Record sound** on plays your voice in time with
+it. See [sdk/FACE.md](sdk/FACE.md).
 
 ## Gamepads
 
@@ -521,14 +523,15 @@ npm test               # all of them
 - One animation clip plays at a time (plus cross-fades); there are no per-bone
   layers, such as waving while walking, and no root motion.
 - Animation clips do not move morph targets; the game sets their weights, or
-  plays a face capture. Captures carry no sound.
+  plays a face capture.
 - Characters block each other but do not push, and their feet are not placed on
   slopes.
 - Water reflects the sky only, not the scenery.
 - Scene files cannot describe terrain materials, characters or particles.
   `exportScene` also leaves out physics, and refuses skinned and morphing
   meshes.
-- No audio or environment maps. Without environment maps, metals look flatter
+- No audio beyond the sound recorded with a face capture, and no environment
+  maps. Without environment maps, metals look flatter
   than in model viewers.
 - Particles are untextured discs, unlit and without collisions.
 - Navigation is one flat layer, sampled when built: it does not cover ground

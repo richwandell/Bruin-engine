@@ -523,3 +523,27 @@ fn what_cannot_perform_is_refused() {
     }
     assert!(scene.play_face(999, id, ONCE).is_err());
 }
+
+#[test]
+fn a_capture_may_name_its_sound() {
+    assert_eq!(capture(&document()).unwrap().audio(), None);
+    let mut spoken = document();
+    spoken["audio"] = json!({ "file": "face-1.m4a", "offset": -0.04 });
+    let read = capture(&spoken).unwrap();
+    let audio = read.audio().unwrap();
+    assert_eq!((audio.file.as_str(), audio.offset), ("face-1.m4a", -0.04));
+    for (audio, why) in [
+        (json!({ "file": "a.m4a" }), "offset"),
+        (json!({ "file": "a.m4a", "offset": 1e39 }), "audio.offset"),
+        (json!({ "file": "", "offset": 0 }), "audio.file is empty"),
+        (
+            json!({ "file": "https://example.com/a.m4a", "offset": 0 }),
+            "audio.file",
+        ),
+    ] {
+        let mut broken = document();
+        broken["audio"] = audio;
+        let error = capture(&broken).unwrap_err().to_string();
+        assert!(error.contains(why), "{error} does not say {why}");
+    }
+}

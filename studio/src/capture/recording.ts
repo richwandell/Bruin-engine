@@ -27,6 +27,11 @@ export interface Capture {
   /** The head matrix while relaxed. */
   neutralHead: number[] | null;
   frames: Frame[];
+  /**
+   * The sound recorded with it: a file beside this one, and when it starts, in
+   * seconds from the first frame.
+   */
+  audio?: { file: string; offset: number };
 }
 
 export interface Sample {
@@ -75,10 +80,16 @@ export class Recorder {
       throw new Error("The tracker changed its shapes during a recording");
     }
     this.frames.push({
-      t: round(time - this.#start),
+      // A camera's own times may be a shade behind the clock used before them.
+      t: Math.max(round(time - this.#start), this.seconds),
       weights: sample.weights.map(round),
       head: sample.head?.map(round) ?? null,
     });
+  }
+
+  /** The time of the first frame, on the clock `add` was given. */
+  get start(): number {
+    return this.#start;
   }
 
   get seconds(): number {
@@ -135,9 +146,9 @@ export function peaks(capture: Capture): { name: string; peak: number }[] {
 export const CAPTURES = "assets/source/captures";
 
 /** Where a recording made at `date` is saved in a project. */
-export function fileName(date: Date): string {
+export function fileName(date: Date, extension = "json"): string {
   const two = (n: number) => String(n).padStart(2, "0");
   const day = `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}`;
   const time = `${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
-  return `${CAPTURES}/face-${day}-${time}.json`;
+  return `${CAPTURES}/face-${day}-${time}.${extension}`;
 }

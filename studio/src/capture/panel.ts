@@ -12,6 +12,7 @@ import {
   type Capture,
   type Sample,
 } from "./recording.js";
+import { Microphone } from "./microphone.js";
 import { SOURCE, Tracker, type Seen } from "./tracker.js";
 
 type Mode = "idle" | "countdown" | "calibrating" | "recording";
@@ -29,6 +30,8 @@ export interface PanelContext {
   project(): Project | null;
   /** The morph targets of the model being looked at, to mark in the meters. */
   modelShapes(): string[];
+  /** A recording is about to be made: nothing else should be playing. */
+  starting(): void;
   /** A recording was saved into the project. */
   saved(): void;
   /** Shows a tracked face on that model, measured from the relaxed one. */
@@ -54,17 +57,23 @@ export class CapturePanel {
   #timer = 0;
   #meters = new Map<string, { bar: HTMLElement; value: HTMLElement; row: HTMLElement }>();
   #times: number[] = [];
+  /** Open from the countdown to the end of a recording made with sound. */
+  #microphone: Microphone | null = null;
 
   readonly #video = byId<HTMLVideoElement>("camera");
   readonly #overlay = byId<HTMLCanvasElement>("overlay");
   readonly #start = byId<HTMLButtonElement>("camera-toggle");
   readonly #calibrate = byId<HTMLButtonElement>("calibrate");
   readonly #record = byId<HTMLButtonElement>("record");
+  readonly #sound = byId<HTMLInputElement>("sound-toggle");
 
   constructor(private readonly context: PanelContext) {
     this.#start.onclick = () => void (this.#stream ? this.stopCamera() : this.startCamera());
     this.#calibrate.onclick = () => this.calibrate();
     this.#record.onclick = () => void (this.mode === "recording" ? this.stop() : this.record());
+    this.#sound.checked = localStorage.getItem("bruin-studio.sound") === "on";
+    this.#sound.onchange = () =>
+      localStorage.setItem("bruin-studio.sound", this.#sound.checked ? "on" : "off");
     this.#buttons();
   }
 
@@ -86,13 +95,22 @@ export class CapturePanel {
       this.tracker ??= await Tracker.create();
       this.#status("Looking for a face…");
       let shown = -1;
+      // When the camera took the frame, which is when the sound of it was made:
+      // later, once it has been tracked, would put the face behind the voice.
+      let taken: number | undefined;
+      const note: VideoFrameRequestCallback = (_, frame) => {
+        taken = frame.captureTime;
+        if (this.#stream) this.#video.requestVideoFrameCallback(note);
+      };
+      this.#video.requestVideoFrameCallback(note);
       const look = () => {
         this.#frame = requestAnimationFrame(look);
         // Each camera frame once, however fast the screen redraws.
         if (this.#video.currentTime === shown || !this.tracker) return;
         shown = this.#video.currentTime;
         try {
-          this.feed(this.tracker.see(this.#video, performance.now()));
+          const when = (taken ?? performance.now()) / 1000;
+          this.feed(this.tracker.see(this.#video, performance.now()), when);
         } catch (error) {
           this.stopCamera();
           this.#status(`The tracker failed: ${message(error)}`);
@@ -116,6 +134,8 @@ export class CapturePanel {
     this.#stream = null;
     this.#video.srcObject = null;
     this.#recorder = null;
+    this.#microphone?.close();
+    this.#microphone = null;
     this.#rest = null;
     this.mode = "idle";
     this.#overlay.getContext("2d")!.clearRect(0, 0, this.#overlay.width, this.#overlay.height);
@@ -169,13 +189,34 @@ export class CapturePanel {
     });
   }
 
-  record(): void {
-    this.#count("Get ready to perform", () => {
-      this.mode = "recording";
-      this.#recorder = new Recorder();
-      this.#status("Recording. Press Stop when you are done.");
-      this.#buttons();
-    });
+  record(): void | Promise<void> {
+    this.context.starting();
+    const count = () =>
+      this.#count("Get ready to perform", () => {
+        this.mode = "recording";
+        this.#recorder = new Recorder();
+        this.#microphone?.start();
+        this.#status("Recording. Press Stop when you are done.");
+        this.#buttons();
+      });
+    if (!this.#sound.checked) return count();
+    // Asked for before the countdown, so that a prompt does not eat the take.
+    this.mode = "countdown";
+    this.#buttons();
+    this.#status("Waiting for the microphone. Allow it if the browser asks.");
+    return Microphone.open().then(
+      (microphone) => {
+        // The camera may have been turned off while the browser asked.
+        if (this.mode !== "countdown") return microphone.close();
+        this.#microphone = microphone;
+        count();
+      },
+      (error) => {
+        this.mode = "idle";
+        this.#buttons();
+        this.#status(`${message(error)}. Turn off Record sound to record without it.`);
+      },
+    );
   }
 
   /** Ends the recording and saves it into the project, or downloads it. */
@@ -184,29 +225,45 @@ export class CapturePanel {
     this.mode = "idle";
     this.#buttons();
     const saved = byId("saved");
+    const microphone = this.#microphone;
+    this.#microphone = null;
+    const recorder = this.#recorder!;
     try {
+      const sound = (await microphone?.stop()) ?? null;
       const now = new Date();
-      const capture = this.#recorder!.finish(this.#neutral, SOURCE, now);
+      const capture = recorder.finish(this.#neutral, SOURCE, now);
+      const files: [string, Blob | string][] = [];
+      if (sound) {
+        const file = fileName(now, sound.extension);
+        // How long after the first frame the sound began; usually a shade before.
+        const offset = Math.round((sound.started - recorder.start) * 1000) / 1000;
+        capture.audio = { file: file.split("/").pop()!, offset };
+        // First, so that a capture never names a sound that was not saved.
+        files.push([file, sound.data]);
+      }
       this.last = capture;
       const path = fileName(now);
-      const text = JSON.stringify(capture);
+      files.push([path, JSON.stringify(capture)]);
       const project = this.context.project();
-      const done = `${capture.frames.length} frames`;
+      const done = `${capture.frames.length} frames${sound ? " and their sound" : ""}`;
+      const silent = microphone && !sound ? " No sound reached the microphone." : "";
+      const download = () => {
+        for (const [name, contents] of files) this.#download(name, contents);
+      };
       if (!project) {
-        this.#download(path, text);
-        this.#status(`Downloaded ${done}. Open a project to save into it instead.`);
+        download();
+        this.#status(`Downloaded ${done}. Open a project to save into it instead.${silent}`);
         return;
       }
       try {
-        await project.create(path, text);
-        this.#status(`Saved ${done} to ${path} in ${project.name}.`);
+        for (const [name, contents] of files) await project.create(name, contents);
+        this.#status(`Saved ${done} to ${path} in ${project.name}.${silent}`);
         saved.replaceChildren();
         this.context.saved();
       } catch (error) {
         // Keep the performance even if the folder cannot be written.
-        const again = element("button", { onclick: () => this.#download(path, text) },
-          "Download the recording");
-        saved.replaceChildren(again);
+        saved.replaceChildren(
+          element("button", { onclick: download }, "Download the recording"));
         this.#status(`Not saved to the project: ${message(error)}`);
       }
     } catch (error) {
@@ -245,6 +302,7 @@ export class CapturePanel {
     this.#record.disabled = !on || (!idle && !recording);
     label(this.#record, recording ? "stop" : "record", recording ? "Stop and save" : "Record");
     this.#record.classList.toggle("recording", recording);
+    this.#sound.disabled = !idle;
     byId("mirror").classList.toggle("live", on);
   }
 
@@ -301,8 +359,11 @@ export class CapturePanel {
     });
   }
 
-  #download(path: string, text: string): void {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  #download(path: string, contents: Blob | string): void {
+    const blob = typeof contents === "string"
+      ? new Blob([contents], { type: "application/json" })
+      : contents;
+    const url = URL.createObjectURL(blob);
     element("a", { href: url, download: path.split("/").pop()! }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }

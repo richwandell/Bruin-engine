@@ -1,7 +1,9 @@
 // Has a model in the studio perform a face, live or from a recording. The
 // engine does the performing, as it does in a game.
 
-import type { Engine, Entity, FacePerformance, FaceSample } from "bruin-engine";
+import type {
+  Engine, Entity, FacePerformance, FaceSample, ReadReference,
+} from "bruin-engine";
 
 export class Performer {
   /** The recording being performed, if any. */
@@ -74,10 +76,18 @@ export class Performer {
     this.update();
   }
 
-  /** Performs a recording's file over and over. */
-  async play(engine: Engine, file: Blob): Promise<void> {
+  /** Where in its sound the recording is, in seconds, or null while silent. */
+  get soundPosition(): number | null {
+    return this.#recording?.soundPosition ?? null;
+  }
+
+  /**
+   * Performs a recording's file over and over, with its sound if it has one,
+   * which `read` gets.
+   */
+  async play(engine: Engine, file: Blob, read: ReadReference): Promise<void> {
     const request = ++this.#request;
-    const capture = await engine.loadFaceCapture(file);
+    const capture = await engine.loadFaceCapture(file, { read });
     try {
       if (request !== this.#request || !this.target) return;
       this.#recording = this.target.playFace(capture, this.#options);

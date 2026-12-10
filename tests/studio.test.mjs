@@ -12,6 +12,7 @@ import {
 } from "../studio/src/capture/recording.ts";
 import { degrees, short } from "../studio/src/math.ts";
 import { baseName, beside, isModel, isScene } from "../studio/src/paths.ts";
+import { hasShapes } from "../studio/src/shapes.ts";
 
 const sample = (jaw, blink = 0) => ({
   names: ["jawOpen", "eyeBlinkLeft"],
@@ -63,7 +64,9 @@ test("other JSON is not a recording", () => {
 });
 
 test("recordings are named by when they were made", () => {
-  assert.equal(fileName(new Date(2026, 10, 3, 4, 5, 6)), "assets/source/captures/face-20261103-040506.json");
+  const when = new Date(2026, 10, 3, 4, 5, 6);
+  assert.equal(fileName(when), "assets/source/captures/face-20261103-040506.json");
+  assert.equal(fileName(when, "m4a"), "assets/source/captures/face-20261103-040506.m4a");
 });
 
 const close = (actual, expected, text) =>
@@ -115,4 +118,25 @@ test("a rotation is shown as the degrees that make it", () => {
   }
   close(degrees(turned([20, 110, -40])), [20, 110, -40], "angles");
   assert.deepEqual([1.23456, -0.0001, 2].map(short), ["1.235", "0", "2"]);
+});
+
+test("a model's shapes are found without loading it", async () => {
+  const shaped = JSON.stringify({ meshes: [{ primitives: [{ targets: [{ POSITION: 0 }] }] }] });
+  const plain = JSON.stringify({ meshes: [{ primitives: [{}] }] });
+  /** The binary form: a header, the JSON chunk, then data that is not read. */
+  const glb = (json) => {
+    const head = Buffer.alloc(20);
+    head.write("glTF");
+    head.writeUInt32LE(2, 4);
+    head.writeUInt32LE(20 + json.length + 4, 8);
+    head.writeUInt32LE(json.length, 12);
+    head.write("JSON", 16);
+    return new Blob([head, json, new Uint8Array([1, 2, 3, 4])]);
+  };
+  assert.equal(await hasShapes(glb(shaped)), true);
+  assert.equal(await hasShapes(glb(plain)), false);
+  assert.equal(await hasShapes(new Blob([shaped])), true);
+  for (const broken of ["", "glTF", "not a model", "{}"]) {
+    assert.equal(await hasShapes(new Blob([broken])), false, broken);
+  }
 });

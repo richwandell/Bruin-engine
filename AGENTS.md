@@ -222,7 +222,7 @@ a generated file into an original: move it to `assets/source/`.
 
 Plan to do these in the game, with browser APIs, or extend the engine:
 
-- Audio (use Web Audio), UI and text (use HTML over the canvas), saving
+- Audio other than a face capture's sound (use Web Audio), UI and text (use HTML over the canvas), saving
   (`localStorage`).
 - Touch controls, and input for more than one gamepad at a time.
 - Environment maps, textured or colliding particles, and screen effects other

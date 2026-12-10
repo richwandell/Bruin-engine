@@ -15,6 +15,7 @@ only a browser can. Do not add logic here.
 | `src/model.ts` | glTF loading and `model.instantiate` |
 | `src/scene.ts` | Scene files: `loadScene`, `SceneAsset`, `SceneInstance` |
 | `src/face.ts` | `FaceCapture`, `FacePerformance` and their options |
+| `src/face-sound.ts` | Playing a capture's sound in time with its performance |
 | `src/animation.ts` | `Animator` |
 | `src/ik.ts` | Limb and aim IK |
 | `src/controller.ts` | `CharacterController` |
@@ -73,9 +74,9 @@ await engine.loadModel(urlOrFileOrBytes, { baseUrl, read });
 mesh.destroy();  material.destroy();  texture.destroy();  model.destroy();
 
 // face captures from Bruin Studio (described in FACE.md)
-const line = await engine.loadFaceCapture(urlOrFileOrBytes);
+const line = await engine.loadFaceCapture(urlOrFileOrBytes, { read, baseUrl, audio });
 line.duration; line.shapes; line.calibrated; line.destroy();
-const acting = entity.playFace(line, { loop, speed, fade, gain, mirror, turn, pivot });
+const acting = entity.playFace(line, { loop, speed, fade, gain, mirror, turn, pivot, sound, volume });
 acting.playing; acting.time; acting.paused; acting.onFinished(() => {}); acting.stop({ fade });
 entity.face; entity.stopFace({ fade });
 entity.poseFace({ shapes, weights, neutral, head, neutralHead }, { gain, mirror, turn });
@@ -308,6 +309,8 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
 - `playFace` loops by default, like `animator.play`: pass `loop: false` for a
   line that is said once.
 - Call it once, not every frame: each call starts the capture again.
+- A capture recorded with sound plays it. The sound follows `engine.step`, and
+  is silent until the page has had a click, tap or key press.
 - A performance sets its targets every step. To control a shape yourself while
   one plays, use one the capture does not have.
 - Pass `turn` to move the head: a neck bone on a character, or the head model

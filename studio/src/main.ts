@@ -13,6 +13,7 @@ import { Inspector, type Recording } from "./panels/inspector.js";
 import { baseName, beside, isModel, isScene } from "./paths.ts";
 import { lastFolder, pickProject, Project, quiet, reopen, supported, type Entry } from "./project.js";
 import { sampleProject } from "./sample.js";
+import { hasShapes } from "./shapes.ts";
 import { Tree, type TreeNode } from "./ui/tree.js";
 import { fileIcon, icon, type IconName } from "./ui/icons.js";
 import { Viewport } from "./viewport.js";
@@ -46,15 +47,19 @@ let viewed: string | null = null;
 const capture = new CapturePanel({
   project: () => project,
   modelShapes: () => viewport.performer.shapes,
+  starting: () => viewport.performer.stop(),
   saved: () => void attempt(listTakes),
-  perform: (face, neutral) =>
+  perform: (face, neutral) => {
+    // A take being played has the model until it is stopped.
+    if (viewport.performer.playing) return;
     viewport.performer.perform({
       shapes: face.names,
       weights: face.weights,
       neutral: neutral?.weights,
       head: face.head,
       neutralHead: neutral?.head,
-    }),
+    });
+  },
 });
 
 /** Runs what a click asked for, logging what went wrong. Cancelling is fine. */
@@ -196,7 +201,15 @@ async function recordings(of: Project): Promise<Recording[]> {
   const entries = await of.list(CAPTURES).catch(() => []);
   return entries
     .filter((entry) => !entry.folder && entry.name.endsWith(".json"))
-    .map((entry) => ({ name: entry.name, load: () => of.file(entry.path) }));
+    .map((entry) => {
+      const stem = entry.name.slice(0, -".json".length);
+      return {
+        name: entry.name,
+        load: () => of.file(entry.path),
+        read: reader(of, entry.path),
+        sound: entries.some((e) => e.name === `${stem}.m4a` || e.name === `${stem}.webm`),
+      };
+    });
 }
 
 async function openFile(path: string, keepView = false): Promise<void> {
@@ -365,7 +378,8 @@ async function listTakes(): Promise<void> {
       const mark = () => {
         const playing = list.dataset.playing === take.name && viewport.performer.playing;
         button.replaceChildren(icon(playing ? "stop" : "play"),
-          element("span", {}, take.name.replace(/\.json$/, "")));
+          element("span", {}, take.name.replace(/\.json$/, "")),
+          ...(take.sound ? [icon("audio", "sounded")] : []));
         button.classList.toggle("playing", Boolean(playing));
       };
       mark();
@@ -375,7 +389,7 @@ async function listTakes(): Promise<void> {
           if (list.dataset.playing === take.name && performer.playing) {
             performer.stop();
           } else if (performer.target) {
-            await performer.play(await viewport.ready(), await take.load());
+            await performer.play(await viewport.ready(), await take.load(), take.read);
             list.dataset.playing = take.name;
           } else {
             log("warning", "Choose a face model to see the recording performed.");
@@ -404,16 +418,23 @@ async function showFace(path: string): Promise<void> {
   byId("face-hint").hidden = shapes > 0;
 }
 
+/** The project's models that can follow a face: those with shapes. */
+async function faceModels(of: Project): Promise<string[]> {
+  const found: string[] = [];
+  for (const path of await search(of, isModel)) {
+    if (await hasShapes(await of.file(path))) found.push(path);
+  }
+  return found;
+}
+
 async function enterCapture(): Promise<void> {
   const choose = byId<HTMLSelectElement>("face-model");
-  const models = project ? await search(project, isModel) : [];
+  const models = project ? await faceModels(project) : [];
   if (workspace !== "capture") return;
   choose.replaceChildren(...models.map((path) => element("option", { value: path }, path)));
   choose.disabled = models.length === 0;
-  const wanted =
-    [faceModel, open?.path].find((p) => p && models.includes(p)) ??
-    models.find((p) => /face|head|rig/i.test(baseName(p))) ??
-    models[0];
+  const rig = models.filter((p) => /rig/i.test(baseName(p))).sort().at(-1);
+  const wanted = [faceModel, open?.path].find((p) => p && models.includes(p)) ?? rig ?? models[0];
   if (wanted) {
     choose.value = wanted;
     faceModel = wanted;
@@ -421,7 +442,7 @@ async function enterCapture(): Promise<void> {
   } else {
     viewport.clear();
     byId("face-hint").hidden = false;
-    byId("face-hint").textContent = "Open a project with a model to see it follow your face.";
+    byId("face-hint").textContent = "Open a project with a model that has face shapes (morph targets) to see it follow you.";
   }
   await listTakes();
 }

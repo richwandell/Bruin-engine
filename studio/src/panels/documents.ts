@@ -73,7 +73,8 @@ function describe(capture: Capture): HTMLElement[] {
     "p",
     { className: "summary" },
     `Face capture: ${seconds.toFixed(1)} s, ${capture.frames.length} frames ` +
-      `(${rate.toFixed(0)} a second), ${capture.neutral ? "calibrated" : "not calibrated"}. ` +
+      `(${rate.toFixed(0)} a second), ${capture.neutral ? "calibrated" : "not calibrated"}, ` +
+      `${capture.audio ? `with sound (${capture.audio.file})` : "no sound"}. ` +
       `${capture.source}.`,
   );
   const moved = peaks(capture)

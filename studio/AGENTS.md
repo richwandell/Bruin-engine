@@ -19,7 +19,7 @@ Opening a folder needs Chrome or Edge (the File System Access API).
   model is drawn in the 3D view; anything else gets a preview; with nothing
   open there is a welcome page or the project's front page.
 - **Face capture:** camera and recordings, a model following the face, and a
-  meter for each shape.
+  meter for each shape. Only models with morph targets are offered.
 
 Keys over a scene or model: F frames the selection, H returns to the opening
 view, G shows the grid, V shows a scene's fog, Space plays or pauses, Escape
@@ -35,11 +35,13 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
 | `src/ui/` | The tree used for entities and files, and the icons |
 | `src/project.ts` | The folder on disk: list, read, create; reopening the last one |
 | `src/sample.ts` | Copies the courtyard demo into the browser's storage as a sample project |
+| `src/shapes.ts` | Whether a model has morph targets, from its description alone |
 | `src/paths.ts`, `src/math.ts` | File paths, and rotations as degrees |
 | `src/dom.ts` | Building elements |
 | `src/capture/tracker.ts` | MediaPipe Face Landmarker |
 | `src/capture/recording.ts` | The capture format, calibration, saving names |
 | `src/capture/panel.ts` | Camera, calibrate, record, meters |
+| `src/capture/microphone.ts` | The sound recorded with a take, when asked for |
 | `src/capture/performer.ts` | Has a model perform, live or from a recording, with the engine |
 | `setup.mjs` | Fills `public/`, which Git ignores: the sample project, and MediaPipe's wasm and face model (downloaded, checksummed) |
 
@@ -49,6 +51,10 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
   `index.html` blocks connections to other servers. MediaPipe's package sends
   usage metrics to Google, and this is what stops it: do not loosen it.
   `tests/studio.mjs` checks that no outside request is made.
+- The microphone is asked for only when recording with Record sound on, and
+  released when the take ends.
+- Face frames are timed by when the camera took them, not when they were
+  tracked, so that they line up with the sound.
 - Writing to the project is asked for only when saving, and `Project.create`
   never replaces a file.
 - Show text from a project with `textContent` (or `element`), never as HTML.
@@ -62,7 +68,7 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
 - A scene file open in the editor is reloaded when it changes on disk, keeping
   the view. Changes to the files it refers to are not watched.
 - There is one 3D canvas. It moves to the Face capture screen and back.
-- `recording.ts`, `paths.ts` and `math.ts` use no browser or engine APIs, so
+- `recording.ts`, `paths.ts`, `math.ts` and `shapes.ts` use no browser or engine APIs, so
   that `tests/studio.test.mjs` can run them in Node. An import between such files
   keeps its `.ts` extension.
 - Engine behavior belongs in the engine, not here.

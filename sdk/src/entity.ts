@@ -6,6 +6,7 @@ import {
   type FaceSample,
   type PlayFaceOptions,
 } from "./face.js";
+import type { FaceSounds } from "./face-sound.js";
 import type { Animator } from "./animation.js";
 import { parseColor, type ColorInput, type Quat, type Vec3 } from "./math.js";
 import type { Material, Mesh } from "./resources.js";
@@ -137,6 +138,7 @@ export class Entity {
     private readonly lookup: (id: number) => Entity | undefined,
     /** Every entity's performances, by their core ids. */
     private readonly faces: Map<number, FacePerformance>,
+    private readonly sounds: FaceSounds,
     readonly id: number,
   ) {}
 
@@ -314,7 +316,7 @@ export class Entity {
    */
   playFace(capture: FaceCapture, options: PlayFaceOptions = {}): FacePerformance {
     const { loop = true, speed = 1, fade = 0.15, mirror = false, gain = 1 } = options;
-    const { turn, pivot } = options;
+    const { turn, pivot, sound = true, volume = 1 } = options;
     const id = this.core.play_face(
       this.id,
       capture.id,
@@ -326,6 +328,7 @@ export class Entity {
       turn?.id ?? 0,
       pivot && Float32Array.from(pivot),
     );
+    if (capture.audio && sound) this.sounds.add(id, capture.audio, capture.audioOffset, volume);
     return this.#performance(id);
   }
 
@@ -370,7 +373,7 @@ export class Entity {
       for (const [other, performance] of this.faces) {
         if (!performance.playing) this.faces.delete(other);
       }
-      found = new FacePerformance(this.core, id);
+      found = new FacePerformance(this.core, id, this.sounds);
       this.faces.set(id, found);
     }
     return found;

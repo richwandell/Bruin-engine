@@ -56,7 +56,7 @@ export class Project {
    * Saves a new file, making folders as needed, and asking the user for
    * permission to write if it has not been given. Never replaces a file.
    */
-  async create(path: string, contents: string): Promise<void> {
+  async create(path: string, contents: string | Blob): Promise<void> {
     const state = await this.root.requestPermission({ mode: "readwrite" });
     if (state !== "granted") throw new Error("Permission to write was not given");
     if (await this.exists(path)) throw new Error(`${path} already exists`);

@@ -1,6 +1,6 @@
 // What is selected: an entity, the scene's settings, or a file.
 
-import type { Entity } from "bruin-engine";
+import type { Entity, ReadReference } from "bruin-engine";
 import { byId, count, element, message } from "../dom.js";
 import { degrees, short } from "../math.js";
 import { icon, type IconName } from "../ui/icons.js";
@@ -10,6 +10,9 @@ import type { SceneDocumentEntity, Viewport } from "../viewport.js";
 export interface Recording {
   name: string;
   load(): Promise<Blob>;
+  /** Gets the files the recording names, such as its sound. */
+  read: ReadReference;
+  sound: boolean;
 }
 
 /** A shape that curves another halfway, as the engine wears it in a performance. */
@@ -345,7 +348,7 @@ export class Inspector {
         const chosen = this.#recordings.find((r) => r.name === select.value)!;
         this.viewport.play();
         try {
-          await performer.play(await this.viewport.ready(), await chosen.load());
+          await performer.play(await this.viewport.ready(), await chosen.load(), chosen.read);
         } catch (error) {
           log("error", `${chosen.name}: ${message(error)}`);
         }

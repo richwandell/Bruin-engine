@@ -613,6 +613,10 @@ impl Engine {
             "shapes": capture.shapes(),
             "calibrated": capture.calibrated(),
             "source": capture.source(),
+            "audio": capture.audio().map(|a| serde_json::json!({
+                "file": a.file,
+                "offset": a.offset,
+            })),
         })
         .to_string())
     }

@@ -64,7 +64,13 @@ export type {
   WaterOptions,
 } from "./resources.js";
 export { FaceCapture, FacePerformance } from "./face.js";
-export type { FaceHandler, FaceOptions, FaceSample, PlayFaceOptions } from "./face.js";
+export type {
+  FaceHandler,
+  FaceOptions,
+  FaceSample,
+  LoadFaceOptions,
+  PlayFaceOptions,
+} from "./face.js";
 export { Model } from "./model.js";
 export type {
   LoadModelOptions,
