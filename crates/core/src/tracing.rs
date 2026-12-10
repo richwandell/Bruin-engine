@@ -116,7 +116,9 @@ pub struct TraceScene {
 /// shadows, not deformed on the GPU, solid all over, and with a transform that
 /// a ray can be taken back through.
 fn is_rigid_solid(scene: &Scene, entity: &Entity) -> bool {
-    if !entity.world_visible() || !entity.cast_shadow || entity.skin.is_some() {
+    // A mesh with morph targets changes shape on the GPU, like a skinned one.
+    let deformed = entity.skin.is_some() || !entity.morph.is_empty();
+    if !entity.world_visible() || !entity.cast_shadow || deformed {
         return false;
     }
     let world = entity.world();

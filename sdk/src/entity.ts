@@ -1,7 +1,22 @@
 import type { Engine as Core } from "../wasm/bruin_wasm.js";
+import {
+  FacePerformance,
+  type FaceCapture,
+  type FaceOptions,
+  type FaceSample,
+  type PlayFaceOptions,
+} from "./face.js";
 import type { Animator } from "./animation.js";
 import { parseColor, type ColorInput, type Quat, type Vec3 } from "./math.js";
 import type { Material, Mesh } from "./resources.js";
+
+/** A box along the world's axes. */
+export interface Bounds {
+  min: Vec3;
+  max: Vec3;
+  size: Vec3;
+  center: Vec3;
+}
 
 export type ShapeOptions =
   | { type: "sphere"; radius: number }
@@ -120,6 +135,8 @@ export class Entity {
     private readonly core: Core,
     private readonly onDestroy: (ids: Uint32Array) => void,
     private readonly lookup: (id: number) => Entity | undefined,
+    /** Every entity's performances, by their core ids. */
+    private readonly faces: Map<number, FacePerformance>,
     readonly id: number,
   ) {}
 
@@ -133,7 +150,13 @@ export class Entity {
   }
 
   /** @internal Takes note of what the core set up, as for a model instance. */
-  adopt(mesh: Mesh | null, material: Material | null, castShadow: boolean): void {
+  adopt(
+    mesh: Mesh | null,
+    material: Material | null,
+    castShadow: boolean,
+    visible = true,
+  ): void {
+    this.#visible = visible;
     this.#name = this.core.entity_name(this.id);
     this.#mesh = mesh;
     this.#material = material;
@@ -234,6 +257,123 @@ export class Entity {
   set visible(visible: boolean) {
     this.core.set_visible(this.id, visible);
     this.#visible = visible;
+  }
+
+  /**
+   * The box around everything this entity and its descendants draw, in world
+   * space and in their current shapes, hidden ones included. Null if they draw
+   * nothing.
+   */
+  get bounds(): Bounds | null {
+    const b = this.core.entity_bounds(this.id);
+    if (b.length === 0) return null;
+    const min: Vec3 = [b[0]!, b[1]!, b[2]!];
+    const max: Vec3 = [b[3]!, b[4]!, b[5]!];
+    return {
+      min,
+      max,
+      size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+      center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
+    };
+  }
+
+  /**
+   * The names of the morph targets (Blender's shape keys) on this entity and
+   * its descendants, such as every part of a model instance.
+   */
+  get morphs(): string[] {
+    return this.core.morph_names(this.id);
+  }
+
+  /**
+   * Sets the weight of the morph target called `name`, on this entity and every
+   * descendant that has it. 0 is none of the shape and 1 all of it; other
+   * finite numbers are allowed. Throws on unknown names.
+   */
+  setMorph(name: string, weight: number): this {
+    if (this.core.set_morph(this.id, name, weight) === 0) throw this.#noMorph(name);
+    return this;
+  }
+
+  /** The weight of the morph target called `name`. Throws on unknown names. */
+  getMorph(name: string): number {
+    const weight = this.core.morph(this.id, name);
+    if (weight === undefined) throw this.#noMorph(name);
+    return weight;
+  }
+
+  #noMorph(name: string): Error {
+    const known = this.morphs.map((n) => `"${n}"`).join(", ");
+    return new Error(`No morph target "${name}". There are: ${known || "none"}`);
+  }
+
+  /**
+   * Performs a face capture on this entity's morph targets and its
+   * descendants', matching them by name. It replaces what the face was doing,
+   * easing from it. Time passes with `engine.step`.
+   */
+  playFace(capture: FaceCapture, options: PlayFaceOptions = {}): FacePerformance {
+    const { loop = true, speed = 1, fade = 0.15, mirror = false, gain = 1 } = options;
+    const { turn, pivot } = options;
+    const id = this.core.play_face(
+      this.id,
+      capture.id,
+      loop,
+      speed,
+      fade,
+      mirror,
+      gain,
+      turn?.id ?? 0,
+      pivot && Float32Array.from(pivot),
+    );
+    return this.#performance(id);
+  }
+
+  /**
+   * Wears one moment of a live face at once, and holds it until the next. Call
+   * it for every frame a face tracker sees.
+   */
+  poseFace(sample: FaceSample, options: FaceOptions = {}): FacePerformance {
+    const { mirror = false, gain = 1, turn, pivot } = options;
+    const numbers = (list: readonly number[] | null | undefined) =>
+      list ? Float32Array.from(list) : undefined;
+    const id = this.core.pose_face(
+      this.id,
+      [...sample.shapes],
+      Float32Array.from(sample.weights),
+      numbers(sample.neutral),
+      numbers(sample.head),
+      numbers(sample.neutralHead),
+      mirror,
+      gain,
+      turn?.id ?? 0,
+      numbers(pivot),
+    );
+    return this.#performance(id);
+  }
+
+  /** The face this entity is performing, if any. */
+  get face(): FacePerformance | null {
+    const id = this.#alive ? this.core.face_of(this.id) : 0;
+    return id ? this.#performance(id) : null;
+  }
+
+  /** Ends this entity's performance, if any, easing back over `fade` seconds. */
+  stopFace(options: { fade?: number } = {}): this {
+    this.face?.stop(options);
+    return this;
+  }
+
+  #performance(id: number): FacePerformance {
+    let found = this.faces.get(id);
+    if (!found) {
+      for (const [other, performance] of this.faces) {
+        if (!performance.playing) this.faces.delete(other);
+      }
+      found = new FacePerformance(this.core, id);
+      this.faces.set(id, found);
+    }
+    return found;
   }
 
   get castShadow(): boolean {

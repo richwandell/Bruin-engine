@@ -34,6 +34,16 @@ pub struct Instance {
     pub animator: Option<u32>,
 }
 
+impl ModelAsset {
+    pub(crate) fn meshes(&self) -> &[u32] {
+        &self.meshes
+    }
+
+    pub(crate) fn clips(&self) -> &[u32] {
+        &self.clips
+    }
+}
+
 const MISSING: SceneError = SceneError::BadShape("the model refers to a part that does not exist");
 
 impl Scene {
@@ -134,6 +144,11 @@ impl Scene {
                 let mesh = *asset.meshes.get(primitive.mesh).ok_or(MISSING)?;
                 let material = *asset.materials.get(primitive.material).ok_or(MISSING)?;
                 self.set_mesh(drawn, Some(mesh))?;
+                // A node may start with weights other than its mesh's.
+                let weights = &mut self.entity_mut(drawn)?.morph;
+                for (weight, &own) in weights.iter_mut().zip(&node.weights) {
+                    *weight = own;
+                }
                 self.set_material(drawn, Some(material))?;
                 instance.spawned[slot].mesh = Some(mesh);
                 instance.spawned[slot].material = Some(material);
@@ -181,6 +196,7 @@ mod tests {
                 .map(|material| PrimitiveDescription { mesh: 0, material })
                 .collect(),
             skin: None,
+            weights: Vec::new(),
         }
     }
 

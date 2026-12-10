@@ -13,6 +13,8 @@ only a browser can. Do not add logic here.
 | `src/entity.ts` | `Entity`: transform, hierarchy, lights, bodies, colliders, collisions |
 | `src/resources.ts` | `Mesh`, `Material`, `Texture` and their options |
 | `src/model.ts` | glTF loading and `model.instantiate` |
+| `src/scene.ts` | Scene files: `loadScene`, `SceneAsset`, `SceneInstance` |
+| `src/face.ts` | `FaceCapture`, `FacePerformance` and their options |
 | `src/animation.ts` | `Animator` |
 | `src/ik.ts` | Limb and aim IK |
 | `src/controller.ts` | `CharacterController` |
@@ -66,8 +68,23 @@ engine.createMaterial(options);  material.set(changes);  material.options;
 engine.createTexture({ width, height, data }, { filter, wrap, colorSpace }); // ImageData works
 await engine.createTextureFromImage(canvasOrBlob, options);
 await engine.loadTexture(url, options);
-await engine.loadModel(urlOrFileOrBytes, { baseUrl });
+await engine.loadModel(urlOrFileOrBytes, { baseUrl, read });
 mesh.destroy();  material.destroy();  texture.destroy();  model.destroy();
+
+// face captures from Bruin Studio (described in FACE.md)
+const line = await engine.loadFaceCapture(urlOrFileOrBytes);
+line.duration; line.shapes; line.calibrated; line.destroy();
+const acting = entity.playFace(line, { loop, speed, fade, gain, mirror, turn, pivot });
+acting.playing; acting.time; acting.paused; acting.onFinished(() => {}); acting.stop({ fade });
+entity.face; entity.stopFace({ fade });
+entity.poseFace({ shapes, weights, neutral, head, neutralHead }, { gain, mirror, turn });
+
+// scene files (*.scene.json, described in SCENES.md)
+const level = await engine.loadScene(urlOrFileOrBytes, { baseUrl, read });
+const world = level.instantiate({ parent, settings });
+world.entities; world.roots; world.find(name); world.destroy();
+level.models; level.warnings; level.destroy();
+const { scene, files, warnings } = await engine.exportScene({ name, roots, textureFolder, camera });
 
 // entities
 engine.spawn({ name, parent, mesh, material, position, rotation, euler, scale,
@@ -77,7 +94,9 @@ entity.position; entity.rotation; entity.scale; entity.worldPosition;
 entity.setEuler(x, y, z); entity.rotate(axis, angle); entity.translate(v); entity.lookAt(p);
 entity.parent; entity.children; entity.find(name); entity.userData;
 entity.mesh; entity.material; entity.visible; entity.castShadow;
+entity.morphs; entity.setMorph(name, weight); entity.getMorph(name); // shape keys
 entity.setLight({ color, intensity, range });  entity.setCollider(mesh);
+entity.bounds; // { min, max, size, center } of what it and its children draw, or null
 entity.destroy();  entity.alive;
 
 // physics
@@ -187,6 +206,21 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   `distanceToLines`, which keep them in the engine, not one call per shape.
 - `input.mouse` and `input.mouseDelta` are copies: read them each frame.
 
+**Scenes**
+
+- A level that is mostly placement belongs in a scene file; rules and behavior
+  stay in code, which finds entities with `world.find(name)`. Read
+  [SCENES.md](SCENES.md) before writing one.
+- Angles in a scene file are in degrees. The API uses radians.
+- Only top level entities in a file may have a `body`.
+- `instantiate` replaces the camera and environment. Pass `settings: false` to
+  restart a level, or to add a scene to one already set up.
+- Destroy the instance to remove a level, and the asset too once nothing will
+  place it again: it owns the meshes, materials, textures and models.
+- `exportScene` writes a level built in code as a scene file. Name entities and
+  group them under named parents, which name the saved assets and make the
+  studio's hierarchy usable. Pass `roots` to leave out characters.
+
 **Frame loop**
 
 - `run` does: your `update`, then animation, physics at a fixed 120 Hz and IK,
@@ -260,6 +294,23 @@ engine.createAimIK(bone, { target, weight, maxAngle, forward, relativeTo });
   names throw.
 - Create aim IK right after `instantiate`, in the rest pose. Limb IK needs the
   bone to have a parent and grandparent.
+
+- Morph targets (Blender's shape keys) are set by name on any entity, usually a
+  model instance's root: every descendant with that name follows. Unknown names
+  throw, so check `entity.morphs` when a name may be missing. Weights are per
+  instance and the game sets them each time they change; clips do not animate
+  them. Colliders and ray traced shadows ignore the morphing.
+
+**Face performances**
+
+- Read [FACE.md](FACE.md). The model needs morph targets with ARKit names.
+- `playFace` loops by default, like `animator.play`: pass `loop: false` for a
+  line that is said once.
+- Call it once, not every frame: each call starts the capture again.
+- A performance sets its targets every step. To control a shape yourself while
+  one plays, use one the capture does not have.
+- Pass `turn` to move the head: a neck bone on a character, or the head model
+  itself. Without it only the face moves.
 
 **Navigation and particles**
 

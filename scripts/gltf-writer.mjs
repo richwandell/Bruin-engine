@@ -92,8 +92,11 @@ export class GltfBuilder {
     return this.json.materials.push(material) - 1;
   }
 
-  /** A mesh primitive from flat arrays; only `positions` is required. */
-  primitive({ positions, normals, uvs, colors, joints, weights, indices, material }) {
+  /**
+   * A mesh primitive from flat arrays; only `positions` is required. Each of the
+   * morph `targets` is `{ positions, normals? }`: what it adds to each vertex.
+   */
+  primitive({ positions, normals, uvs, colors, joints, weights, indices, targets, material }) {
     const float = (values, type) => this.#accessor(Float32Array.from(values), 5126, type);
     const attributes = { POSITION: float(positions, "VEC3") };
     if (normals) attributes.NORMAL = float(normals, "VEC3");
@@ -104,14 +107,24 @@ export class GltfBuilder {
       attributes.WEIGHTS_0 = float(weights, "VEC4");
     }
     const primitive = { attributes, material };
+    if (targets) {
+      primitive.targets = targets.map((target) => {
+        const added = { POSITION: float(target.positions, "VEC3") };
+        if (target.normals) added.NORMAL = float(target.normals, "VEC3");
+        return added;
+      });
+    }
     if (indices) {
       primitive.indices = this.#accessor(Uint16Array.from(indices), 5123, "SCALAR");
     }
     return primitive;
   }
 
-  mesh(primitives) {
-    return this.json.meshes.push({ primitives }) - 1;
+  /** `names` names the morph targets, and `weights` are what they start at. */
+  mesh(primitives, { names, weights } = {}) {
+    const mesh = { primitives, weights };
+    if (names) mesh.extras = { targetNames: names };
+    return this.json.meshes.push(mesh) - 1;
   }
 
   /** Adds a skin from joint node indices and their inverse bind matrices. */

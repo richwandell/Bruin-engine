@@ -1,5 +1,6 @@
-// Shared by the mesh and shadow vertex shaders: attributes, skinning and wind.
-// Joint matrices are stored four texels each in a 1024 wide float texture.
+// Shared by the mesh and shadow vertex shaders: attributes, morph targets,
+// skinning and wind. Joint matrices are stored four texels each in a 1024 wide
+// float texture.
 precision highp int;
 
 layout(location = 0) in vec3 a_position;
@@ -9,9 +10,16 @@ layout(location = 3) in mat4 a_model; // per instance, locations 3..6
 layout(location = 7) in vec4 a_color; // constant white for meshes without colors
 layout(location = 8) in vec4 a_joints;
 layout(location = 9) in vec4 a_weights;
-layout(location = 10) in float a_first_joint; // per instance, negative if rigid
+// Per instance: the first joint (negative if rigid), then the first morph pair
+// and how many there are.
+layout(location = 10) in vec3 a_deform;
 
 uniform highp sampler2D u_joints;
+// One layer for each target of the mesh: for each vertex, a texel for what it
+// adds to the position and one for the normal, 1024 texels to a row.
+uniform highp sampler2DArray u_morph_deltas;
+// A target and its weight in each texel, 1024 to a row.
+uniform highp sampler2D u_morph_pairs;
 uniform vec4 u_wind; // direction x and z, strength, time
 uniform vec4 u_interactor; // position and radius
 uniform float u_sway;
@@ -24,10 +32,24 @@ mat4 joint_matrix(int index) {
               texelFetch(u_joints, at + ivec2(3, 0), 0));
 }
 
+// Moves a vertex, still in mesh space, by the morph targets in use.
+void apply_morphs(inout vec3 position, inout vec3 normal) {
+  int first = int(a_deform.y);
+  int count = int(a_deform.z);
+  int texel = gl_VertexID * 2;
+  ivec2 at = ivec2(texel % 1024, texel / 1024);
+  for (int i = first; i < first + count; i++) {
+    vec2 pair = texelFetch(u_morph_pairs, ivec2(i % 1024, i / 1024), 0).xy;
+    ivec3 delta = ivec3(at, int(pair.x));
+    position += pair.y * texelFetch(u_morph_deltas, delta, 0).xyz;
+    normal += pair.y * texelFetch(u_morph_deltas, delta + ivec3(1, 0, 0), 0).xyz;
+  }
+}
+
 // The transform from mesh space to world space for this vertex.
 mat4 model_matrix() {
-  if (a_first_joint < 0.0) return a_model;
-  ivec4 index = ivec4(a_joints) + int(a_first_joint);
+  if (a_deform.x < 0.0) return a_model;
+  ivec4 index = ivec4(a_joints) + int(a_deform.x);
   mat4 blended = a_weights.x * joint_matrix(index.x);
   // Most vertices have only one or two influences.
   if (a_weights.y > 0.0) blended += a_weights.y * joint_matrix(index.y);

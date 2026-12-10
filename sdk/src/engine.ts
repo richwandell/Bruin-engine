@@ -2,7 +2,12 @@ import { FollowCamera, type FollowCameraOptions } from "./follow-camera.js";
 import { MenuControls, type MenuOptions } from "./menu.js";
 import { Navigation, type NavigationOptions } from "./navigation.js";
 import { Particles, type ParticleOptions } from "./particles.js";
-import { Engine as Core, type InitInput, type ModelData } from "../wasm/bruin_wasm.js";
+import {
+  Engine as Core,
+  type InitInput,
+  type ModelData,
+  type SceneData,
+} from "../wasm/bruin_wasm.js";
 import { Animator } from "./animation.js";
 import { Camera } from "./camera.js";
 import { CharacterController, type CharacterOptions } from "./controller.js";
@@ -11,8 +16,26 @@ import { Environment } from "./environment.js";
 import { AimIK, LimbIK, type AimIKOptions, type LimbIKOptions } from "./ik.js";
 import { Input } from "./input.js";
 import type { Vec3 } from "./math.js";
-import { loadModel, type LoadModelOptions, type Model, type ModelSource, type Resources } from "./model.js";
+import {
+  loadModel,
+  read,
+  type LoadModelOptions,
+  type Model,
+  type ModelSource,
+  type Resources,
+} from "./model.js";
 import { MeshBuilder } from "./mesh-builder.js";
+import {
+  exportScene,
+  loadScene,
+  SceneInstance,
+  type BuiltScene,
+  type ExportSceneOptions,
+  type LoadSceneOptions,
+  type SceneAsset,
+  type SceneExport,
+  type SceneResources,
+} from "./scene.js";
 import {
   Clip,
   Material,
@@ -23,6 +46,7 @@ import {
   type MaterialOptions,
   type TextureOptions,
 } from "./resources.js";
+import { FaceCapture, type FacePerformance } from "./face.js";
 import { loadBruin } from "./runtime.js";
 
 export interface EngineOptions {
@@ -157,6 +181,7 @@ export class Engine {
   #destroyedEntities = new Map<number, Entity>();
   #collisionHandlers = new Set<CollisionHandler>();
   #animators = new Map<number, Animator>();
+  #faces = new Map<number, FacePerformance>();
   #gravity: Vec3 = [0, -9.81, 0];
   #rayTracing: Required<RayTracingOptions> | null = null;
   #postProcessing: PostProcessing | null = null;
@@ -325,12 +350,58 @@ export class Engine {
         castShadow,
       );
     }
-    const animator = made[0]!;
-    if (animator) {
-      const instance = new Animator(this.#core, animator, resources.clips);
-      this.#animators.set(animator, instance);
-      root.attachAnimator(instance);
+    if (made[0]) this.#animate(root, made[0], resources);
+  }
+
+  #animate(root: Entity, animator: number, resources: Resources): void {
+    const instance = new Animator(this.#core, animator, resources.clips);
+    this.#animators.set(animator, instance);
+    root.attachAnimator(instance);
+  }
+
+  /** @internal */
+  createSceneMesh(file: SceneData, index: number): Mesh {
+    return this.#mesh(this.#core.create_scene_mesh(file, index));
+  }
+
+  /** @internal Tells the core what a scene's parts are. */
+  createSceneAsset(file: SceneData, { meshes, materials, models }: SceneResources): number {
+    const ids = (list: { id: number }[]) => Uint32Array.from(list, (item) => item.id);
+    const assets = Uint32Array.from(models, (model) => model.asset);
+    return this.#core.create_scene_asset(file, ids(meshes), ids(materials), assets);
+  }
+
+  /** @internal */
+  instantiateScene(asset: number, parent: number, settings: boolean): string {
+    return this.#core.instantiate_scene(asset, parent, settings);
+  }
+
+  /** @internal */
+  destroySceneAsset(asset: number): void {
+    if (!this.#destroyed) this.#core.destroy_scene_asset(asset);
+  }
+
+  /** @internal Wraps the entities the core built for a scene. */
+  adoptScene(built: BuiltScene, scene: SceneResources): SceneInstance {
+    const byId = <T extends { id: number }>(lists: T[][]) =>
+      new Map(lists.flat().map((item) => [item.id, item]));
+    const meshes = byId([scene.meshes, ...scene.models.map((m) => m.resources.meshes)]);
+    const materials = byId([scene.materials, ...scene.models.map((m) => m.resources.materials)]);
+    for (const made of built.spawned) {
+      this.#wrap(made.entity).adopt(
+        meshes.get(made.mesh ?? 0) ?? null,
+        materials.get(made.material ?? 0) ?? null,
+        made.castShadow,
+        made.visible,
+      );
     }
+    for (const { entity, model, animator } of built.models) {
+      if (animator) {
+        this.#animate(this.#entities.get(entity)!, animator, scene.models[model]!.resources);
+      }
+    }
+    const entities = (ids: number[]) => ids.map((id) => this.#entities.get(id)!);
+    return new SceneInstance(entities(built.nodes), entities(built.roots));
   }
 
   #mesh(id: number): Mesh {
@@ -387,6 +458,47 @@ export class Engine {
   /** Loads a glTF 2.0 model (`.glb` or `.gltf`). */
   loadModel(source: ModelSource, options: LoadModelOptions = {}): Promise<Model> {
     return loadModel(this, source, options);
+  }
+
+  // ----- scenes -------------------------------------------------------------
+
+  /**
+   * Loads a scene file (`*.scene.json`) with everything it refers to. Call
+   * `instantiate` on the result to place it.
+   */
+  loadScene(source: ModelSource, options: LoadSceneOptions = {}): Promise<SceneAsset> {
+    return loadScene(this, source, options);
+  }
+
+  // ----- face captures -----------------------------------------------------
+
+  /**
+   * Loads a face capture made by Bruin Studio (`face-*.json`), to play
+   * with `entity.playFace`.
+   */
+  async loadFaceCapture(source: ModelSource): Promise<FaceCapture> {
+    const { bytes } = await read(source);
+    this.assertAlive();
+    const id = this.#core.load_face_capture(bytes);
+    const info = JSON.parse(this.#core.face_capture_info(id)) as {
+      duration: number;
+      frames: number;
+      shapes: string[];
+      calibrated: boolean;
+      source: string;
+    };
+    const { duration, shapes, frames, calibrated, source: tracker } = info;
+    return new FaceCapture(this.#core, id, duration, shapes, frames, calibrated, tracker);
+  }
+
+  /**
+   * Writes what is in the engine as a scene file: entities with their meshes,
+   * materials, textures and lights, the environment, camera and
+   * post-processing. Physics, particles and animated characters are not saved.
+   */
+  exportScene(options: ExportSceneOptions = {}): Promise<SceneExport> {
+    this.assertAlive();
+    return exportScene(this.#core, this.#postProcessing, options);
   }
 
   // ----- inverse kinematics ------------------------------------------------
@@ -458,6 +570,7 @@ export class Engine {
       this.#core,
       (ids) => this.#forget(ids),
       (other) => this.#entities.get(other),
+      this.#faces,
       id,
     );
     this.#entities.set(id, entity);
@@ -714,6 +827,11 @@ export class Engine {
       if (this.#destroyed) return;
       this.#animators.get(finished[i]!)?.finished(finished[i + 1]!);
     }
+    if (this.#destroyed) return;
+    for (const id of this.#core.take_face_finished()) {
+      if (this.#destroyed) return;
+      this.#faces.get(id)?.finished();
+    }
   }
 
   #simulate(dt: number): void {
@@ -797,6 +915,7 @@ export class Engine {
     this.#destroyedEntities.clear();
     this.#collisionHandlers.clear();
     this.#animators.clear();
+    this.#faces.clear();
     this.#core.free();
   }
 }

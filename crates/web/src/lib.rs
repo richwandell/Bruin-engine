@@ -16,6 +16,7 @@ use bruin_core::character::Character;
 use bruin_core::clock::FrameClock;
 use bruin_core::color::{linear_from_srgb, srgb_to_linear};
 use bruin_core::environment::{Fog, PointLight, Sky};
+use bruin_core::face::{FaceCapture, FaceOptions, Frame};
 use bruin_core::geometry::Geometry;
 use bruin_core::glam::{EulerRot, Quat, Vec2, Vec3, Vec4};
 use bruin_core::ik::{Kind, Target};
@@ -27,6 +28,7 @@ use bruin_core::particles::{Burst, ParticleSettings, ParticleSystem};
 use bruin_core::physics::{BodyKind, BodyOptions, Shape};
 use bruin_core::raycast::{raycast, Ray, RayHit};
 use bruin_core::scene::Scene;
+use bruin_core::scene_file::{self, ExportOptions, SceneFile, TextureState};
 use bruin_core::skin::Skin;
 use bruin_core::water;
 use renderer::{Renderer, Sampling, TextureSource, Wrap};
@@ -65,6 +67,25 @@ fn sampling(nearest: bool, wrap_s: u8, wrap_t: u8, srgb: bool) -> Sampling {
         wrap_s: wrap(wrap_s),
         wrap_t: wrap(wrap_t),
         srgb,
+    }
+}
+
+/// A checked scene file, not yet part of any engine.
+#[wasm_bindgen]
+pub struct SceneData(std::rc::Rc<SceneFile>);
+
+#[wasm_bindgen]
+impl SceneData {
+    #[wasm_bindgen(constructor)]
+    pub fn new(file: &[u8]) -> Result<SceneData, JsError> {
+        console_error_panic_hook::set_once();
+        let file = scene_file::parse(file).map_err(error)?;
+        Ok(SceneData(std::rc::Rc::new(file)))
+    }
+
+    /// The textures, materials and models to prepare, as JSON.
+    pub fn description(&self) -> Result<String, JsError> {
+        self.0.description().map_err(error)
     }
 }
 
@@ -116,6 +137,8 @@ pub struct Engine {
     renderer: Renderer,
     /// `[animator, clip]` pairs not yet collected by [`Engine::take_finished`].
     finished: Vec<u32>,
+    /// Face performances not yet collected by [`Engine::take_face_finished`].
+    faces_finished: Vec<u32>,
     keyboard: Keyboard,
     gamepad: Gamepad,
     clock: FrameClock,
@@ -130,6 +153,7 @@ impl Engine {
             scene: Scene::new(),
             renderer: Renderer::new(canvas, antialias).map_err(error)?,
             finished: Vec::new(),
+            faces_finished: Vec::new(),
             keyboard: Keyboard::default(),
             gamepad: Gamepad::default(),
             clock: FrameClock::default(),
@@ -142,6 +166,7 @@ impl Engine {
     /// that order. Returns `[a, b, started]` collision triples.
     pub fn step(&mut self, dt: f32) -> Vec<u32> {
         self.scene.restore_ik();
+        self.scene.restore_faces();
         for (animator, clip) in self.scene.animate(dt) {
             self.finished.extend([animator, clip as u32]);
         }
@@ -150,6 +175,8 @@ impl Engine {
         if dt.is_finite() && dt > 0.0 {
             self.scene.time += f64::from(dt);
         }
+        let faces = self.scene.animate_faces(dt);
+        self.faces_finished.extend(faces);
         self.scene.solve_ik();
         events
             .into_iter()
@@ -332,6 +359,99 @@ impl Engine {
         Ok(self.add_mesh(geometry.clone()))
     }
 
+    /// Adds one of a scene file's meshes to the engine.
+    pub fn create_scene_mesh(&mut self, file: &SceneData, index: usize) -> Result<u32, JsError> {
+        let geometry = file
+            .0
+            .mesh(index)
+            .ok_or_else(|| error(format!("the scene has no mesh {index}")))?;
+        Ok(self.add_mesh(geometry.clone()))
+    }
+
+    /// Registers a scene whose parts are in the engine, in the file's order.
+    pub fn create_scene_asset(
+        &mut self,
+        file: &SceneData,
+        meshes: Vec<u32>,
+        materials: Vec<u32>,
+        models: Vec<u32>,
+    ) -> Result<u32, JsError> {
+        self.scene
+            .add_scene_asset(file.0.clone(), meshes, materials, models)
+            .map_err(error)
+    }
+
+    pub fn destroy_scene_asset(&mut self, asset: u32) {
+        self.scene.scenes.remove(asset);
+    }
+
+    /// Builds a scene's entities and reports what was made, as JSON. A
+    /// `parent` of 0 is none.
+    pub fn instantiate_scene(
+        &mut self,
+        asset: u32,
+        parent: u32,
+        settings: bool,
+    ) -> Result<String, JsError> {
+        let parent = (parent != 0).then_some(parent);
+        let instance = self.scene.instantiate_scene(asset, parent, settings)?;
+        serde_json::to_string(&instance).map_err(error)
+    }
+
+    /// Writes entities (all of them if `roots` is empty), the environment and
+    /// the camera as a scene file. Returns JSON: the file's text, the textures
+    /// to save beside it as `[handle, path]`, and warnings.
+    pub fn export_scene(
+        &self,
+        roots: Vec<u32>,
+        name: Option<String>,
+        texture_folder: &str,
+        camera: bool,
+        post_processing: Option<String>,
+    ) -> Result<String, JsError> {
+        let post_processing = post_processing
+            .map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(error)?;
+        let name_of = |wrap| match wrap {
+            Wrap::Repeat => "repeat",
+            Wrap::Clamp => "clamp",
+            Wrap::Mirror => "mirror",
+        };
+        let texture = |id| {
+            self.renderer.texture(id).map(|(_, s)| TextureState {
+                nearest: s.nearest,
+                wrap: [name_of(s.wrap_s), name_of(s.wrap_t)],
+                srgb: s.srgb,
+            })
+        };
+        let saved = self
+            .scene
+            .export_scene(ExportOptions {
+                name: name.as_deref(),
+                roots: &roots,
+                texture_folder,
+                camera,
+                post_processing,
+                texture: &texture,
+            })
+            .map_err(error)?;
+        Ok(serde_json::json!({
+            "scene": saved.scene,
+            "textures": saved.textures,
+            "warnings": saved.warnings,
+        })
+        .to_string())
+    }
+
+    /// `[min x, y, z, max x, y, z]` of what an entity and its descendants draw,
+    /// or nothing.
+    pub fn entity_bounds(&mut self, id: u32) -> Result<Vec<f32>, JsError> {
+        self.scene.update_world_transforms(1.0);
+        let bounds = self.scene.bounds(id)?;
+        Ok(bounds.map_or_else(Vec::new, |b| [b.min.to_array(), b.max.to_array()].concat()))
+    }
+
     pub fn destroy_mesh(&mut self, mesh: u32) -> Result<(), JsError> {
         self.scene.remove_mesh(mesh)?;
         self.renderer.remove_mesh(mesh);
@@ -458,6 +578,181 @@ impl Engine {
             return Err(error("the model has been destroyed"));
         }
         Ok(())
+    }
+
+    /// The names of the morph targets on an entity and its descendants.
+    pub fn morph_names(&self, id: u32) -> Result<Vec<String>, JsError> {
+        Ok(self.scene.morph_names(id)?)
+    }
+
+    /// Sets the weight of every target called `name` on an entity and its
+    /// descendants, and returns how many there were.
+    pub fn set_morph(&mut self, id: u32, name: &str, weight: f32) -> Result<u32, JsError> {
+        Ok(self.scene.set_morph(id, name, weight)? as u32)
+    }
+
+    /// The weight of the first target called `name`.
+    pub fn morph(&self, id: u32, name: &str) -> Result<Option<f32>, JsError> {
+        Ok(self.scene.morph(id, name)?)
+    }
+
+    // ----- face performances ---------------------------------------------
+
+    /// Reads a face capture file.
+    pub fn load_face_capture(&mut self, file: &[u8]) -> Result<u32, JsError> {
+        let capture = FaceCapture::parse(file).map_err(error)?;
+        Ok(self.scene.add_face_capture(capture))
+    }
+
+    /// What a capture holds, as JSON.
+    pub fn face_capture_info(&self, id: u32) -> Result<String, JsError> {
+        let capture = self.scene.face_capture(id)?;
+        Ok(serde_json::json!({
+            "duration": capture.duration(),
+            "frames": capture.frames(),
+            "shapes": capture.shapes(),
+            "calibrated": capture.calibrated(),
+            "source": capture.source(),
+        })
+        .to_string())
+    }
+
+    pub fn destroy_face_capture(&mut self, id: u32) -> Result<(), JsError> {
+        Ok(self.scene.remove_face_capture(id)?)
+    }
+
+    /// Starts a performance. A `turn` of 0 turns nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_face(
+        &mut self,
+        entity: u32,
+        capture: u32,
+        looping: bool,
+        speed: f32,
+        fade: f32,
+        mirror: bool,
+        gain: f32,
+        turn: u32,
+        pivot: Option<Vec<f32>>,
+    ) -> Result<u32, JsError> {
+        let options = FaceOptions {
+            looping,
+            speed,
+            fade,
+            mirror,
+            gain,
+            turn: (turn != 0).then_some(turn),
+            pivot: triple(pivot),
+        };
+        Ok(self.scene.play_face(entity, capture, options)?)
+    }
+
+    /// Wears one moment of a live face.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pose_face(
+        &mut self,
+        entity: u32,
+        shapes: Vec<String>,
+        weights: Vec<f32>,
+        neutral: Option<Vec<f32>>,
+        head: Option<Vec<f32>>,
+        neutral_head: Option<Vec<f32>>,
+        mirror: bool,
+        gain: f32,
+        turn: u32,
+        pivot: Option<Vec<f32>>,
+    ) -> Result<u32, JsError> {
+        let frame = Frame {
+            t: 0.0,
+            weights,
+            head,
+        };
+        let face = FaceCapture::new(
+            shapes,
+            neutral,
+            neutral_head.as_deref(),
+            vec![frame],
+            String::new(),
+        )
+        .map_err(error)?;
+        let options = FaceOptions {
+            mirror,
+            gain,
+            turn: (turn != 0).then_some(turn),
+            pivot: triple(pivot),
+            ..FaceOptions::default()
+        };
+        Ok(self.scene.pose_face(entity, face, options)?)
+    }
+
+    /// The performance an entity is giving, or 0.
+    pub fn face_of(&self, entity: u32) -> u32 {
+        self.scene.face_of(entity).unwrap_or(0)
+    }
+
+    /// `[time, duration, speed, looping, paused, mirror, gain]` of a
+    /// performance, or nothing once it is over.
+    pub fn face_state(&self, id: u32) -> Vec<f32> {
+        let Ok(p) = self.scene.face(id) else {
+            return Vec::new();
+        };
+        let flag = |on: bool| f32::from(u8::from(on));
+        vec![
+            p.time,
+            p.duration(),
+            p.speed,
+            flag(p.looping),
+            flag(p.paused),
+            flag(p.settings.mirror),
+            p.settings.gain,
+        ]
+    }
+
+    pub fn set_face_time(&mut self, id: u32, seconds: f32) -> Result<(), JsError> {
+        Ok(self.scene.seek_face(id, seconds)?)
+    }
+
+    pub fn set_face_speed(&mut self, id: u32, speed: f32) -> Result<(), JsError> {
+        Ok(self.scene.set_face_speed(id, speed)?)
+    }
+
+    pub fn set_face_loop(&mut self, id: u32, looping: bool) -> Result<(), JsError> {
+        self.scene.face_mut(id)?.looping = looping;
+        Ok(())
+    }
+
+    pub fn set_face_paused(&mut self, id: u32, paused: bool) -> Result<(), JsError> {
+        self.scene.face_mut(id)?.paused = paused;
+        Ok(())
+    }
+
+    pub fn set_face_mirror(&mut self, id: u32, mirror: bool) -> Result<(), JsError> {
+        self.scene.face_mut(id)?.settings.mirror = mirror;
+        Ok(())
+    }
+
+    pub fn set_face_gain(&mut self, id: u32, gain: f32) -> Result<(), JsError> {
+        Ok(self.scene.set_face_gain(id, gain)?)
+    }
+
+    /// A `turn` of 0 turns nothing.
+    pub fn set_face_turn(
+        &mut self,
+        id: u32,
+        turn: u32,
+        pivot: Option<Vec<f32>>,
+    ) -> Result<(), JsError> {
+        let turn = (turn != 0).then_some(turn);
+        Ok(self.scene.set_face_turn(id, turn, triple(pivot))?)
+    }
+
+    pub fn stop_face(&mut self, id: u32, fade: f32) -> Result<(), JsError> {
+        Ok(self.scene.stop_face(id, fade)?)
+    }
+
+    /// The performances that have reached their ends.
+    pub fn take_face_finished(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.faces_finished)
     }
 
     /// Fills `root` with a copy of the model. Returns the animator, or 0, then
@@ -598,6 +893,30 @@ impl Engine {
                 sampling(nearest, wrap_s, wrap_t, srgb),
             )
             .map_err(error)
+    }
+
+    /// `[width, height]` of a texture.
+    pub fn texture_size(&self, texture: u32) -> Result<Vec<u32>, JsError> {
+        Ok(match self.source(texture)? {
+            TextureSource::Pixels { width, height, .. } => vec![*width, *height],
+            TextureSource::Bitmap(bitmap) => vec![bitmap.width(), bitmap.height()],
+        })
+    }
+
+    /// The image a texture was made from, if it was made from one.
+    pub fn texture_bitmap(&self, texture: u32) -> Result<Option<ImageBitmap>, JsError> {
+        Ok(match self.source(texture)? {
+            TextureSource::Bitmap(bitmap) => Some(bitmap.clone()),
+            TextureSource::Pixels { .. } => None,
+        })
+    }
+
+    /// The pixels a texture was made from, if it was made from them.
+    pub fn texture_pixels(&self, texture: u32) -> Result<Option<Vec<u8>>, JsError> {
+        Ok(match self.source(texture)? {
+            TextureSource::Pixels { data, .. } => Some(data.clone()),
+            TextureSource::Bitmap(_) => None,
+        })
     }
 
     pub fn destroy_texture(&mut self, texture: u32) -> Result<(), JsError> {
@@ -1506,6 +1825,13 @@ impl Engine {
 }
 
 impl Engine {
+    fn source(&self, texture: u32) -> Result<&TextureSource, JsError> {
+        self.renderer
+            .texture(texture)
+            .map(|(source, _)| source)
+            .ok_or_else(|| error(format!("texture {texture} does not exist")))
+    }
+
     fn add_mesh(&mut self, geometry: Geometry) -> u32 {
         self.scene.meshes.insert(geometry)
     }

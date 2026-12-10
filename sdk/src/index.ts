@@ -21,8 +21,16 @@ export type {
   RayTracingOptions,
   RenderStats,
 } from "./engine.js";
+export { SceneAsset, SceneInstance } from "./scene.js";
+export type {
+  ExportSceneOptions,
+  LoadSceneOptions,
+  SceneExport,
+  SceneInstanceOptions,
+} from "./scene.js";
 export { Entity } from "./entity.js";
 export type {
+  Bounds,
   BodyOptions,
   Collision,
   CollisionHandler,
@@ -55,8 +63,16 @@ export type {
   TextureWrap,
   WaterOptions,
 } from "./resources.js";
+export { FaceCapture, FacePerformance } from "./face.js";
+export type { FaceHandler, FaceOptions, FaceSample, PlayFaceOptions } from "./face.js";
 export { Model } from "./model.js";
-export type { LoadModelOptions, ModelBounds, ModelInstanceOptions, ModelSource } from "./model.js";
+export type {
+  LoadModelOptions,
+  ModelBounds,
+  ModelInstanceOptions,
+  ModelSource,
+  ReadReference,
+} from "./model.js";
 export { clamp, heading, parseColor, random, turnBetween, turnToward, vec3 } from "./math.js";
 export type { ColorInput, Quat, Vec2, Vec3 } from "./math.js";
 export {

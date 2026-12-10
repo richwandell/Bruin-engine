@@ -2,6 +2,7 @@
 // Build the wasm and the SDK first.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 // By the names games import them by.
 import {
@@ -10,6 +11,7 @@ import {
 } from "bruin-engine/geometry";
 import { clamp, heading, loadBruin, parseColor, random, turnBetween, turnToward } from "bruin-engine/math";
 import { MeshBuilder } from "../sdk/dist/mesh-builder.js";
+import { SceneData } from "../sdk/wasm/bruin_wasm.js";
 
 // Nothing here may run before the module is loaded.
 await assert.rejects(async () => insidePolygon([[0, 0]], 0, 0), /await loadBruin/);
@@ -153,4 +155,14 @@ test("what a game's callback throws comes back to it", () => {
     () => trimOutline(square, [], () => { throw boom; }),
     (error) => error === boom,
   );
+});
+
+test("the example in the scene file reference is a valid scene", async () => {
+  const text = await readFile(new URL("../sdk/SCENES.md", import.meta.url), "utf8");
+  const example = text.match(/## An example\n\n```json\n([\s\S]*?)```/)[1];
+  const scene = new SceneData(new TextEncoder().encode(example));
+  const described = JSON.parse(scene.description());
+  assert.equal(described.meshCount, 3);
+  assert.deepEqual(described.textures.map((t) => t.colorSpace), ["srgb", "linear"]);
+  scene.free();
 });

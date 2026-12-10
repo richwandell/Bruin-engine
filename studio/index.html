@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The studio reads project files and the camera, so it may talk to no other
+         server. This also stops MediaPipe sending its usage metrics to Google. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'self' data: blob:; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Bruin Studio</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><img id="logo" alt="" /><span>Bruin <b>Studio</b></span></div>
+      <button id="project-button" class="project" data-icon="folder"
+        title="The project's front page">
+        <span id="project">No project</span>
+      </button>
+      <nav class="workspaces" role="tablist">
+        <button id="tab-editor" role="tab" aria-selected="true" data-icon="scene">Editor</button>
+        <button id="tab-capture" role="tab" aria-selected="false" data-icon="face">Face capture</button>
+      </nav>
+      <div class="actions">
+        <button id="reopen" hidden></button>
+        <button id="open" class="primary" data-icon="open">Open folder</button>
+      </div>
+    </header>
+
+    <main id="editor" class="workspace">
+      <aside id="left">
+        <section class="panel" id="hierarchy-panel">
+          <header><h4>Hierarchy</h4></header>
+          <div class="scroll">
+            <ul id="hierarchy"></ul>
+            <p class="empty" id="hierarchy-empty">Open a scene or a model to see what is in it.</p>
+          </div>
+        </section>
+        <div class="splitter row-split" data-resize="hierarchy" data-sizes="hierarchy-panel"></div>
+        <section class="panel" id="files-panel">
+          <header>
+            <h4>Project</h4>
+            <label class="search" data-icon="search">
+              <input id="filter" type="search" placeholder="Filter files" aria-label="Filter files" />
+            </label>
+          </header>
+          <div class="scroll">
+            <ul id="tree"></ul>
+            <p class="empty" id="tree-empty">Open a game's folder to see its files.</p>
+          </div>
+        </section>
+      </aside>
+      <div class="splitter column-split" data-resize="left" data-sizes="left"></div>
+
+      <div id="center">
+        <section class="panel" id="stage-panel">
+          <header class="document">
+            <span id="doc-icon"></span>
+            <h2 id="file-name">Welcome</h2>
+            <button id="reload" class="ghost" title="Load the file again" data-icon="refresh" hidden>
+              Reload
+            </button>
+          </header>
+          <div id="stage">
+            <div id="viewport-host" hidden>
+              <canvas id="viewport" tabindex="0"></canvas>
+              <div class="toolbar">
+                <div class="group">
+                  <button id="play" aria-label="Play or pause"></button>
+                  <button id="stop" title="Stop: build the scene afresh" data-icon="stop"
+                    aria-label="Stop"></button>
+                </div>
+                <div class="group">
+                  <button id="frame" title="Look at the selection (F)" data-icon="frame"
+                    aria-label="Frame selection"></button>
+                  <button id="view-home" title="The scene's own view (H)" data-icon="camera"
+                    aria-label="Home view"></button>
+                  <button id="grid" title="Ground grid (G)" data-icon="grid" aria-label="Grid"></button>
+                  <button id="fog" title="The scene's fog (V)" data-icon="fog" aria-label="Fog" hidden>
+                  </button>
+                </div>
+              </div>
+              <p class="hint">
+                <b>Drag</b> orbit · <b>Right drag</b> pan · <b>Scroll</b> zoom ·
+                <b>Double click</b> a row to frame it
+              </p>
+              <div id="loading" class="loading" hidden><i></i>Loading…</div>
+              <div id="scene-error" class="error-card" role="alert" hidden>
+                <strong data-icon="warning">This file could not be loaded</strong>
+                <p id="scene-error-text"></p>
+                <small>Scenes reload by themselves when you save the file.</small>
+              </div>
+            </div>
+            <div id="preview" hidden></div>
+            <div id="home">
+              <div id="welcome">
+                <img id="hero-logo" alt="" />
+                <h1>Bruin Studio</h1>
+                <p>Open a game's folder to explore its scenes and models, and to record
+                  face performances.</p>
+                <div class="hero-actions">
+                  <button id="welcome-open" class="primary large" data-icon="open">
+                    Open project folder
+                  </button>
+                  <button id="sample" class="large" data-icon="spark">Try the sample scene</button>
+                </div>
+                <ul class="features">
+                  <li data-icon="scene"><b>Scenes</b><span>Open <code>*.scene.json</code> files,
+                    walk around them and press play.</span></li>
+                  <li data-icon="cube"><b>Models</b><span>Inspect glTF models, their animations
+                    and shapes.</span></li>
+                  <li data-icon="face"><b>Face capture</b><span>Drive a character with your
+                    webcam. Nothing leaves this computer.</span></li>
+                </ul>
+              </div>
+              <div id="overview" hidden></div>
+            </div>
+          </div>
+        </section>
+        <div class="splitter row-split" data-resize="bottom" data-sizes="bottom-panel"></div>
+        <section class="panel" id="bottom-panel">
+          <header class="tabs">
+            <div role="tablist">
+              <button id="show-console" role="tab" aria-selected="true">
+                Console <span id="problems" class="count" hidden></span>
+              </button>
+              <button id="show-assets" role="tab" aria-selected="false">Assets</button>
+            </div>
+            <button id="clear-console" class="ghost">Clear</button>
+          </header>
+          <div class="scroll" id="console-view"><ol id="console"></ol></div>
+          <div class="scroll" id="assets-view" hidden><div id="assets"></div></div>
+        </section>
+      </div>
+
+      <div class="splitter column-split" data-resize="right" data-sizes="right"></div>
+      <aside class="panel" id="right">
+        <header><h4>Inspector</h4></header>
+        <div class="scroll" id="inspector"></div>
+      </aside>
+    </main>
+
+    <main id="capture" class="workspace" hidden>
+      <aside class="capture-side">
+        <section class="panel">
+          <header><h4>Camera</h4><span id="tracking"></span></header>
+          <div class="body">
+            <div id="mirror">
+              <video id="camera" muted playsinline></video>
+              <canvas id="overlay"></canvas>
+              <div class="camera-off" data-icon="face">The camera is off</div>
+              <div id="countdown"></div>
+            </div>
+            <div class="controls">
+              <button id="camera-toggle">Start camera</button>
+              <button id="calibrate" disabled>Calibrate</button>
+              <button id="record" disabled>Record</button>
+            </div>
+            <p id="status" role="status">The camera is off.</p>
+            <div id="saved"></div>
+          </div>
+        </section>
+        <section class="panel grow">
+          <header><h4>Recordings</h4></header>
+          <div class="scroll">
+            <ul id="takes"></ul>
+            <p class="empty" id="takes-empty">Recordings are saved to <code>assets/source/captures/</code> in
+              the project.</p>
+            <ol class="steps">
+              <li>Start the camera, then <b>Calibrate</b> with a relaxed face.</li>
+              <li><b>Record</b>, and blink, wink, smile, frown, open wide, pucker and move your
+                brows.</li>
+              <li><b>Stop and save</b>.</li>
+            </ol>
+            <p class="private">The video stays on this computer and is never saved. Only the
+              strength of each face shape and the head's position are recorded. This page is
+              blocked from contacting other servers.</p>
+          </div>
+        </section>
+      </aside>
+
+      <section class="panel" id="live-panel">
+        <header class="document">
+          <label class="model-choice" data-icon="cube">
+            <select id="face-model" aria-label="Face model" disabled></select>
+          </label>
+          <div class="options">
+            <label class="switch"><input id="mirror-model" type="checkbox" checked /><i></i>Mirror</label>
+            <label class="switch"><input id="turns" type="checkbox" checked /><i></i>Head turns</label>
+            <label class="gain">Strength
+              <input id="gain" type="range" min="0.5" max="2.5" step="0.1" value="1" />
+              <output id="gain-value">1.0</output>
+            </label>
+          </div>
+        </header>
+        <div id="live"><p id="face-hint" class="empty" hidden></p></div>
+      </section>
+
+      <aside class="panel" id="meters-panel">
+        <header><h4>Face shapes</h4></header>
+        <div class="scroll">
+          <div id="meters">
+            <p class="empty">Start the camera to see the strength of each shape. A dot marks
+              the shapes the model has.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-text">Ready</span>
+      <span id="stats"></span>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 
 pub const MAX_POINT_LIGHTS: usize = 16;
 /// A column major world matrix, then the index of the instance's first joint
-/// matrix, which is negative for meshes that are not skinned.
-pub const FLOATS_PER_INSTANCE: usize = 17;
+/// matrix, which is negative for meshes that are not skinned, then the index of
+/// its first pair in `morphs` and how many it has.
+pub const FLOATS_PER_INSTANCE: usize = 19;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {
@@ -30,6 +31,8 @@ pub struct RenderList {
     pub instances: Vec<f32>,
     /// Column major joint matrices of every skinned instance in the frame.
     pub joints: Vec<f32>,
+    /// A target and its weight for each morph target in use by an instance.
+    pub morphs: Vec<f32>,
     pub shadow: Vec<Batch>,
     pub opaque: Vec<Batch>,
     /// One entry per object, sorted back to front.
@@ -45,6 +48,8 @@ type BatchKey = (Surface, Option<u32>, u32, bool);
 struct Instance {
     world: Mat4,
     first_joint: f32,
+    first_morph: f32,
+    morph_count: f32,
 }
 
 impl RenderList {
@@ -53,7 +58,11 @@ impl RenderList {
         for instance in instances {
             self.instances
                 .extend_from_slice(&instance.world.to_cols_array());
-            self.instances.push(instance.first_joint);
+            self.instances.extend_from_slice(&[
+                instance.first_joint,
+                instance.first_morph,
+                instance.morph_count,
+            ]);
         }
         Batch {
             material: key.1,
@@ -104,8 +113,17 @@ impl RenderList {
             // world space; its own entity's transform does not apply.
             let palette = scene.joint_matrices(entity);
             let (world, bounds) = match &palette {
-                Some(palette) => (Mat4::IDENTITY, mesh.skinned_bounds(palette)),
-                None => (world, mesh.bounds),
+                Some(palette) => {
+                    // Morphing happens before the joints, which may scale it.
+                    let scale = palette
+                        .iter()
+                        .flat_map(|m| [m.x_axis, m.y_axis, m.z_axis])
+                        .map(|axis| axis.truncate().length())
+                        .fold(0.0, f32::max);
+                    let reach = mesh.morph_reach(&entity.morph) * scale;
+                    (Mat4::IDENTITY, mesh.skinned_bounds(palette).expanded(reach))
+                }
+                None => (world, mesh.morphed_bounds(&entity.morph)),
             };
             // Shaders move vertices of foliage and water beyond their mesh.
             let bounds = match material.surface {
@@ -143,7 +161,13 @@ impl RenderList {
             let mut instance = Instance {
                 world,
                 first_joint: -1.0,
+                first_morph: (list.morphs.len() / 2) as f32,
+                morph_count: 0.0,
             };
+            for (target, weight) in mesh.active_morphs(&entity.morph) {
+                list.morphs.extend_from_slice(&[target as f32, weight]);
+                instance.morph_count += 1.0;
+            }
             if let Some(palette) = palette {
                 instance.first_joint = (list.joints.len() / 16) as f32;
                 for matrix in palette {

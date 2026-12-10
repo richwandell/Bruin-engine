@@ -26,6 +26,36 @@ Each demo is a self-contained project in its own folder under `examples`.
 | --- | --- | --- |
 | [orb-collector](examples/orb-collector/src/main.ts) | `npm run dev:orbs` | A small game: physics, lights, picking and model loading |
 | [character-animation](examples/character-animation/src/main.ts) | `npm run dev:character` | Animation clips and inverse kinematics; drop in your own character |
+| [courtyard](examples/courtyard/src/main.ts) | `npm run dev:courtyard` | A level loaded from a [scene file](examples/courtyard/public/scenes/courtyard.scene.json) |
+
+## Bruin Studio
+
+The engine's interface in the browser: open a game's folder, look at its levels
+and models as the engine draws them, and record face performances.
+
+```sh
+npm run dev:studio   # builds the engine and serves the studio
+```
+
+No game at hand? **Try the sample scene** on the welcome screen.
+
+- **Scenes:** open a `*.scene.json` file to walk around the level, pick entities
+  in the view or the hierarchy, and read their transforms, meshes, materials,
+  lights and physics. Play runs physics and animation; stop puts the level back.
+  The view reloads when you save the file, and a mistake in it is shown with its
+  place in the file.
+- **Models:** glTF models with their animations and sliders for their morph
+  targets. Text, images, sound, video and face recordings are previewed.
+- **Face capture:** record your face with the webcam, using Google's MediaPipe
+  Face Landmarker. It saves the strength of each ARKit blend shape and the
+  head's position to `assets/source/captures/` in the project. Video is not saved, and the
+  page is blocked from contacting other servers. A model with ARKit named
+  shapes follows your face live, or performs a recording.
+
+The studio shows and previews; it does not yet edit or save scenes. A scene's
+fog can be put aside to see a whole level from far off. Opening
+folders needs Chrome or Edge. The first run downloads a 3.8 MB face model from
+Google. See [studio/AGENTS.md](studio/AGENTS.md) for more.
 
 ## Writing a game
 
@@ -67,6 +97,50 @@ engine.run(({ dt }) => {
 The canvas takes its size from CSS; the engine keeps the drawing buffer matched
 to it. For complete games, see the demos above.
 
+## Scene files
+
+A level can be data instead of code. A `*.scene.json` file names the textures,
+materials, meshes and models it uses, and lists a tree of entities with their
+lights and physics, along with the camera and environment.
+
+```json
+{
+  "format": "bruin-scene",
+  "version": 1,
+  "camera": { "position": [0, 4, 8], "target": [0, 0, 0] },
+  "materials": { "red": { "color": "#e8484f" } },
+  "meshes": { "block": { "type": "box" }, "ground": { "type": "plane" } },
+  "entities": [
+    { "name": "Ground", "mesh": "ground", "collider": "ground" },
+    {
+      "name": "Block",
+      "position": [0, 3, 0],
+      "mesh": "block",
+      "material": "red",
+      "body": { "shape": { "type": "box", "size": [1, 1, 1] } }
+    }
+  ]
+}
+```
+
+```ts
+const level = await engine.loadScene("scenes/level.scene.json");
+const world = level.instantiate(); // entities, camera and environment
+world.find("Block")!.applyImpulse([0, 5, 0]);
+world.destroy(); // and instantiate again to restart
+level.destroy();
+```
+
+A level built in code can be saved as a scene file too, to look at in Bruin
+Studio:
+
+```ts
+const { scene, files } = await engine.exportScene({ name: "Downtown" });
+```
+
+[sdk/SCENES.md](sdk/SCENES.md) describes the whole format, and what saving
+leaves out.
+
 ## Loading models
 
 ```ts
@@ -91,13 +165,14 @@ character animation demo if it is an animated character.
 
 | Supported (glTF 2.0) | Not supported yet |
 | --- | --- |
-| `.glb`, and `.gltf` with relative or `data:` URIs | Morph targets (shape keys) |
+| `.glb`, and `.gltf` with relative or `data:` URIs | Animation of morph target weights |
 | Node hierarchy, shared meshes, sparse accessors | Draco and Meshopt compression, quantized meshes |
 | Triangles, strips and fans; vertex colors | Points and lines |
 | Metallic-roughness materials with all five texture maps | Other material extensions, texture transforms |
 | Opaque, cut-out and blended transparency | Textures on a second UV set, KTX2 textures |
 | `KHR_materials_unlit`, `KHR_materials_emissive_strength` | Cameras and lights stored in the file |
 | Skinned meshes, up to four joints per vertex | More joint influences (the first four are used) |
+| Morph targets (shape keys), positions and normals, up to 256 a mesh | Morph targets of tangents |
 | Translation, rotation and scale animation, all interpolation modes | Animation of material or other properties |
 
 A file that *requires* an unsupported extension is rejected. Other unsupported
@@ -149,6 +224,46 @@ model does not face +Z.
 Moving the character through the world is up to your code: the engine plays
 whatever motion is in a clip, and does not turn it into movement of the root.
 See [the character demo](examples/character-animation/src/main.ts) for a complete controller.
+
+## Morph targets
+
+Shapes made with Blender's shape keys, such as a face's smile or blink, are set
+by name. 0 is none of a shape and 1 all of it.
+
+```ts
+const head = (await engine.loadModel("models/head.glb")).instantiate();
+
+console.log(head.morphs); // e.g. ["jawOpen", "mouthSmileLeft", ...]
+engine.run(({ time }) => {
+  head.setMorph("jawOpen", (1 + Math.sin(time * 3)) / 2);
+});
+head.getMorph("jawOpen");
+```
+
+A name moves every part below the entity that has it, so one call opens a mouth
+and drops the teeth with it. Each instance has its own weights. Morphing runs on
+the GPU, alone or with skinning, and picking and culling follow the shape. The
+game sets the weights: clips in a file that animate them are not played.
+Meshes with morph targets cast their shadows through the shadow map, even with
+ray tracing on, and physics colliders keep the mesh's unmorphed shape.
+
+### Face performances
+
+Bruin Studio records your face with a webcam into the project. A game plays the
+file on any model whose morph targets have ARKit names:
+
+```ts
+const line = await engine.loadFaceCapture("captures/hello.json");
+
+const acting = character.playFace(line, {
+  loop: false,
+  turn: character.find("Neck"), // the head moves as yours did
+});
+acting.onFinished(() => character.playFace(idleFace));
+```
+
+It advances with the game's frames, eases in and out, and works alongside body
+animation. Captures have no sound. See [sdk/FACE.md](sdk/FACE.md).
 
 ## Gamepads
 
@@ -333,9 +448,11 @@ Conventions: right handed, +Y up, -Z forward, angles in radians, quaternions as
 | materials | `createMaterial`, `material.set` : color, opacity, metallic, roughness, emissive, unlit, double sided, textures, `sway`, `fadeDistance`, `terrain`, `water` |
 | textures | `createTexture` (raw pixels), `createTextureFromImage`, `loadTexture` |
 | models | `loadModel`, `model.instantiate`, `model.animations`, `model.bounds`, `model.destroy` |
+| scenes | `loadScene`, `scene.instantiate`, `instance.find`, `instance.destroy`, `scene.destroy`, `exportScene` |
+| faces | `loadFaceCapture`; `entity.playFace`, `poseFace`, `stopFace`, `face`; `time`, `paused`, `onFinished`, `stop` |
 | `entity.animator` | `play`, `stop`, `current`, `time`, `paused`, `duration`, `clips`, `onFinished` |
 | IK | `engine.createLimbIK`, `engine.createAimIK`; `target`, `weight`, `pole`, `maxAngle`, `destroy` |
-| `Entity` | `spawn`, `find`, `position`, `rotation`, `scale`, `setEuler`, `rotate`, `lookAt`, `parent`, `mesh`, `material`, `visible`, `castShadow`, `setLight`, `destroy` |
+| `Entity` | `spawn`, `find`, `position`, `rotation`, `scale`, `setEuler`, `rotate`, `lookAt`, `parent`, `mesh`, `material`, `visible`, `castShadow`, `setLight`, `bounds`, `morphs`, `setMorph`, `destroy` |
 | physics | `engine.gravity`, `entity.addBody` (sphere, box, capsule, cylinder, convex hull, mesh), `velocity`, `angularVelocity`, `applyImpulse`, `applyTorqueImpulse`, `onCollision` |
 | characters | `entity.setCollider`, `engine.createCharacter`, `raycastColliders`; `velocity`, `grounded`, `ground`, `gravityScale` |
 | queries | `engine.raycast`, `engine.raycastCollidersAll`, `engine.pick`, `engine.find` |
@@ -357,13 +474,15 @@ Two things worth knowing:
 
 | Path | Contents |
 | --- | --- |
-| `crates/core` | Platform independent Rust: scene graph, geometry, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
+| `crates/core` | Platform independent Rust: scene graph, geometry, scene files, face performances, glTF import and model instances, animation, skinning, IK, physics and characters (on Rapier), navigation, particles, input, cameras, level geometry helpers, water waves, raycasting, culling, draw batching, ray tracing hierarchies |
 | `crates/web` | WebGL2 renderer, shaders and wasm bindings |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
+| `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |
 | `scripts` | Build scripts, and the generator for the demos' models |
 | `tests/smoke.mjs` | Browser tests of the API against the demos |
 | `tests/samples.mjs` | Renders a folder of models to one image, for visual checks |
+| `tests/studio.mjs` | Browser tests of Bruin Studio |
 
 ## How it works
 
@@ -398,13 +517,17 @@ npm test               # all of them
 - One shadow casting directional light, plus the 16 point lights nearest the
   camera (without shadows).
 - Ray tracing covers sun shadows only, runs at full resolution, and does not see
-  skinned or swaying geometry.
+  skinned, morphing or swaying geometry.
 - One animation clip plays at a time (plus cross-fades); there are no per-bone
   layers, such as waving while walking, and no root motion.
-- No morph targets, so no facial animation made with shape keys.
+- Animation clips do not move morph targets; the game sets their weights, or
+  plays a face capture. Captures carry no sound.
 - Characters block each other but do not push, and their feet are not placed on
   slopes.
 - Water reflects the sky only, not the scenery.
+- Scene files cannot describe terrain materials, characters or particles.
+  `exportScene` also leaves out physics, and refuses skinned and morphing
+  meshes.
 - No audio or environment maps. Without environment maps, metals look flatter
   than in model viewers.
 - Particles are untextured discs, unlit and without collisions.

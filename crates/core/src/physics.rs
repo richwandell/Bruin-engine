@@ -165,6 +165,13 @@ impl Default for Physics {
 }
 
 impl Physics {
+    /// Whether an entity has a body, a collider or a character controller.
+    pub(crate) fn holds(&self, id: u32) -> bool {
+        self.bodies.contains_key(&id)
+            || self.solids.contains_key(&id)
+            || self.characters.contains_key(&id)
+    }
+
     pub fn gravity(&self) -> Vec3 {
         self.world.gravity
     }

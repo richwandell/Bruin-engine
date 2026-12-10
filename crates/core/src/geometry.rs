@@ -4,8 +4,25 @@
 //! `(0, 0)` at the top-left of a texture.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+use std::borrow::Cow;
 use std::f32::consts::{PI, TAU};
 use std::fmt;
+
+/// Upper bound on the morph targets of one mesh.
+pub const MAX_MORPH_TARGETS: usize = 256;
+/// A morph weight closer to 0 than this changes nothing.
+pub const MORPH_EPSILON: f32 = 1e-5;
+
+/// A second shape of a mesh, as the difference from it. Each is added to the
+/// mesh in proportion to a weight, as for Blender's shape keys.
+#[derive(Clone, Debug)]
+pub struct MorphTarget {
+    pub name: String,
+    /// What is added to each vertex's position.
+    pub positions: Vec<Vec3>,
+    /// What is added to each vertex's normal, or empty.
+    pub normals: Vec<Vec3>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
@@ -74,6 +91,7 @@ pub enum GeometryError {
     IndexOutOfRange(u32),
     NotFinite,
     BadOutline,
+    TooManyTargets,
 }
 
 impl fmt::Display for GeometryError {
@@ -84,6 +102,10 @@ impl fmt::Display for GeometryError {
             Self::BadWeights => write!(f, "joint weights must be finite and not negative"),
             Self::IndexOutOfRange(i) => write!(f, "index {i} is out of range"),
             Self::NotFinite => write!(f, "geometry contains NaN or infinite values"),
+            Self::TooManyTargets => write!(
+                f,
+                "a mesh may have at most {MAX_MORPH_TARGETS} morph targets"
+            ),
             Self::BadOutline => write!(
                 f,
                 "an outline needs a positive height and at least 3 corners that do not cross, \
@@ -110,6 +132,11 @@ pub struct Geometry {
     pub weights: Vec<[f32; 4]>,
     /// For each joint, the bind pose box of the vertices it influences.
     joint_bounds: Vec<Option<Aabb>>,
+    pub morphs: Vec<MorphTarget>,
+    /// The weight each target starts with, one per target.
+    pub morph_defaults: Vec<f32>,
+    /// For each target, the box around what it adds to the positions.
+    morph_bounds: Vec<Aabb>,
 }
 
 /// Positive when the corners run from +X toward +Y.
@@ -205,6 +232,9 @@ impl Builder {
             joints: Vec::new(),
             weights: Vec::new(),
             joint_bounds: Vec::new(),
+            morphs: Vec::new(),
+            morph_defaults: Vec::new(),
+            morph_bounds: Vec::new(),
         }
     }
 }
@@ -303,6 +333,9 @@ impl Geometry {
             joints: Vec::new(),
             weights: Vec::new(),
             joint_bounds: Vec::new(),
+            morphs: Vec::new(),
+            morph_defaults: Vec::new(),
+            morph_bounds: Vec::new(),
         })
     }
 
@@ -372,9 +405,98 @@ impl Geometry {
             .unwrap_or(self.bounds)
     }
 
+    /// Adds morph targets. `defaults` are their starting weights; any missing
+    /// are 0, and extra ones are ignored.
+    pub fn with_morphs(
+        mut self,
+        morphs: Vec<MorphTarget>,
+        mut defaults: Vec<f32>,
+    ) -> Result<Self, GeometryError> {
+        if morphs.len() > MAX_MORPH_TARGETS {
+            return Err(GeometryError::TooManyTargets);
+        }
+        let count = self.positions.len();
+        for target in &morphs {
+            if target.positions.len() != count
+                || !(target.normals.is_empty() || target.normals.len() == count)
+            {
+                return Err(GeometryError::BadLength("a morph target"));
+            }
+            if !target
+                .positions
+                .iter()
+                .chain(&target.normals)
+                .all(|v| v.is_finite())
+            {
+                return Err(GeometryError::NotFinite);
+            }
+        }
+        defaults.resize(morphs.len(), 0.0);
+        if !defaults.iter().all(|w| w.is_finite()) {
+            return Err(GeometryError::NotFinite);
+        }
+        self.morph_bounds = morphs
+            .iter()
+            .map(|target| Aabb::from_points(&target.positions))
+            .collect();
+        self.morphs = morphs;
+        self.morph_defaults = defaults;
+        Ok(self)
+    }
+
+    /// The targets that change the mesh at these weights, with their weights.
+    pub fn active_morphs<'a>(&self, weights: &'a [f32]) -> impl Iterator<Item = (usize, f32)> + 'a {
+        weights
+            .iter()
+            .take(self.morphs.len())
+            .enumerate()
+            .filter(|(_, w)| w.abs() > MORPH_EPSILON)
+            .map(|(i, &w)| (i, w))
+    }
+
+    /// A box containing the mesh at these morph weights, without moving every
+    /// vertex.
+    pub fn morphed_bounds(&self, weights: &[f32]) -> Aabb {
+        self.active_morphs(weights)
+            .fold(self.bounds, |bounds, (i, w)| {
+                let moved = self.morph_bounds[i];
+                let (a, b) = (moved.min * w, moved.max * w);
+                Aabb {
+                    min: bounds.min + a.min(b),
+                    max: bounds.max + a.max(b),
+                }
+            })
+    }
+
+    /// The furthest any vertex can be moved by these morph weights.
+    pub fn morph_reach(&self, weights: &[f32]) -> f32 {
+        self.active_morphs(weights)
+            .map(|(i, w)| {
+                let moved = self.morph_bounds[i];
+                moved.min.abs().max(moved.max.abs()).length() * w.abs()
+            })
+            .sum()
+    }
+
+    /// Vertex positions at these morph weights, in the mesh's own space.
+    pub fn morphed_positions(&self, weights: &[f32]) -> Cow<'_, [Vec3]> {
+        let mut out = Cow::Borrowed(&self.positions[..]);
+        for (i, w) in self.active_morphs(weights) {
+            for (position, &added) in out.to_mut().iter_mut().zip(&self.morphs[i].positions) {
+                *position += added * w;
+            }
+        }
+        out
+    }
+
     /// Vertex positions in the pose given by `palette`, as the GPU computes them.
     pub fn skinned_positions(&self, palette: &[Mat4]) -> Vec<Vec3> {
-        self.positions
+        self.skin(&self.positions, palette)
+    }
+
+    /// `positions`, one per vertex of this mesh, moved by its joints.
+    pub fn skin(&self, positions: &[Vec3], palette: &[Mat4]) -> Vec<Vec3> {
+        positions
             .iter()
             .zip(&self.joints)
             .zip(&self.weights)
@@ -399,13 +521,19 @@ impl Geometry {
     }
 
     pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
-        self.indices.as_chunks::<3>().0.iter().map(|t| {
-            [
-                self.positions[t[0] as usize],
-                self.positions[t[1] as usize],
-                self.positions[t[2] as usize],
-            ]
-        })
+        self.triangles_of(&self.positions)
+    }
+
+    /// The mesh's triangles with its vertices at `positions`.
+    pub fn triangles_of<'a>(
+        &'a self,
+        positions: &'a [Vec3],
+    ) -> impl Iterator<Item = [Vec3; 3]> + 'a {
+        self.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(move |t| t.map(|i| positions[i as usize]))
     }
 
     pub fn cuboid(width: f32, height: f32, depth: f32) -> Self {

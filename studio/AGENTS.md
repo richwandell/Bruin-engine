@@ -1,0 +1,79 @@
+# Bruin Studio
+
+The engine's interface in the browser. It opens a game's folder from disk, shows
+its scenes and models as the engine draws them, previews other files, and
+records face performances from a webcam into the project. It does not edit or
+save scenes yet: the only thing it writes is a new capture.
+
+```sh
+npm run dev:studio          # from the repository root: build, then serve
+npm run test:studio         # build, then tests/studio.mjs in headless Chrome
+```
+
+Opening a folder needs Chrome or Edge (the File System Access API).
+
+## Screens
+
+- **Editor:** hierarchy and project files on the left, the open file in the
+  middle, console and assets below it, the inspector on the right. A scene or
+  model is drawn in the 3D view; anything else gets a preview; with nothing
+  open there is a welcome page or the project's front page.
+- **Face capture:** camera and recordings, a model following the face, and a
+  meter for each shape.
+
+Keys over a scene or model: F frames the selection, H returns to the opening
+view, G shows the grid, V shows a scene's fog, Space plays or pauses, Escape
+deselects. Putting fog aside is only the studio's view: the file keeps it.
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | The whole page's markup and its security policy |
+| `src/styles.css` | All styling. Colors and sizes are variables at the top |
+| `src/main.ts` | The project, opening files, switching screens, controls, `window.studio` for tests |
+| `src/viewport.ts` | The one 3D view: loading, orbit camera, grid, selection, picking, play and stop |
+| `src/panels/` | `hierarchy`, `inspector`, `assets`, `documents` (previews), `console` |
+| `src/ui/` | The tree used for entities and files, and the icons |
+| `src/project.ts` | The folder on disk: list, read, create; reopening the last one |
+| `src/sample.ts` | Copies the courtyard demo into the browser's storage as a sample project |
+| `src/paths.ts`, `src/math.ts` | File paths, and rotations as degrees |
+| `src/dom.ts` | Building elements |
+| `src/capture/tracker.ts` | MediaPipe Face Landmarker |
+| `src/capture/recording.ts` | The capture format, calibration, saving names |
+| `src/capture/panel.ts` | Camera, calibrate, record, meters |
+| `src/capture/performer.ts` | Has a model perform, live or from a recording, with the engine |
+| `setup.mjs` | Fills `public/`, which Git ignores: the sample project, and MediaPipe's wasm and face model (downloaded, checksummed) |
+
+## Rules
+
+- **Nothing leaves the computer.** The `Content-Security-Policy` in
+  `index.html` blocks connections to other servers. MediaPipe's package sends
+  usage metrics to Google, and this is what stops it: do not loosen it.
+  `tests/studio.mjs` checks that no outside request is made.
+- Writing to the project is asked for only when saving, and `Project.create`
+  never replaces a file.
+- Show text from a project with `textContent` (or `element`), never as HTML.
+- A scene is parsed and built by the engine (`engine.loadScene`). The studio
+  reads the JSON only to name and describe what the engine made: entity `n` of
+  an instance is the `n`th of the file's entities, parents first.
+- The viewport owns its entities for the grid and selection box. Keep them out
+  of picking and out of the entity count.
+- Loading is asynchronous and the user clicks on: check that a result is still
+  wanted before showing it (`request` in `main.ts` and `viewport.ts`).
+- A scene file open in the editor is reloaded when it changes on disk, keeping
+  the view. Changes to the files it refers to are not watched.
+- There is one 3D canvas. It moves to the Face capture screen and back.
+- `recording.ts`, `paths.ts` and `math.ts` use no browser or engine APIs, so
+  that `tests/studio.test.mjs` can run them in Node. An import between such files
+  keeps its `.ts` extension.
+- Engine behavior belongs in the engine, not here.
+
+## Face captures
+
+Saved to `assets/source/captures/face-<date>-<time>.json` in the opened project. The format,
+and how a model follows it, are described in [../sdk/FACE.md](../sdk/FACE.md).
+The studio writes it (`recording.ts`) and the engine reads and performs it
+(`../crates/core/src/face.rs`): change the three together.
+
+The studio performs with the engine (`playFace`, `poseFace`), so a model moves
+as it will in a game. It differs in one setting: it mirrors by default, since
+the performer is watching.

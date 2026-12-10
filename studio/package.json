@@ -1,0 +1,16 @@
+{
+  "name": "bruin-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node setup.mjs",
+    "dev": "node setup.mjs && vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "bruin-engine": "*"
+  }
+}

@@ -5,10 +5,13 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 
 | File | Purpose |
 | --- | --- |
-| `smoke.mjs` | Drives both demos in headless Google Chrome |
+| `smoke.mjs` | Drives the demos in headless Google Chrome |
 | `fixtures.mjs` | Small generated models with predictable renderings |
-| `sdk.test.mjs` | Math, geometry and mesh builder through the wasm module, in Node |
+| `sdk.test.mjs` | Math, geometry, mesh builder and the `SCENES.md` example through the wasm module, in Node |
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
+| `studio.mjs` | Drives Bruin Studio with a pretend project folder and camera |
+| `studio.test.mjs` | The studio's recording, path and rotation logic, in Node |
+| `assets.test.mjs` | `scripts/assets.mjs`, with a folder standing in for S3 |
 | `output/` | Screenshots and scratch files (gitignored) |
 
 ## Run (from the repository root)
@@ -19,7 +22,8 @@ npm run test:browser              # builds everything, then smoke.mjs
 npm run test:sdk                  # builds the SDK (after build:wasm), then *.test.mjs
 node tests/smoke.mjs --dev        # against the vite dev server
 node tests/samples.mjs path/to/models   # after npm run build
-npm test                          # all three
+npm run test:studio               # builds the studio, then studio.mjs (needs build:wasm)
+npm test                          # Rust, browser, Node and studio tests
 ```
 
 Needs an installed Google Chrome, or set `CHROME_PATH`.

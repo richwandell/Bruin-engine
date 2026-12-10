@@ -7,12 +7,22 @@ import type { Clip, Material, Mesh, Skin, Texture, TextureWrap } from "./resourc
 /** A URL, or the contents of a `.glb` or `.gltf` file. A `File` is a `Blob`. */
 export type ModelSource = string | URL | ArrayBuffer | Uint8Array | Blob;
 
+/**
+ * Supplies a file that a model or scene refers to, for loading from somewhere
+ * other than a URL, such as a folder the user picked. `path` is the reference
+ * as written, decoded, such as `"textures/wood.png"`; `data:` URIs are not
+ * passed on.
+ */
+export type ReadReference = (path: string) => Promise<Blob | ArrayBuffer | Uint8Array>;
+
 export interface LoadModelOptions {
   /**
    * Where the files a model refers to are found. Defaults to the model's own
    * URL, so it is only needed when loading from memory.
    */
   baseUrl?: string | URL;
+  /** Used instead of fetching the files the model refers to. */
+  read?: ReadReference;
 }
 
 /** The space a model occupies at scale 1, relative to its origin. */
@@ -78,9 +88,10 @@ export class Model {
   constructor(
     private readonly engine: Engine,
     private readonly description: Description,
-    private readonly resources: Resources,
-    /** The core's record of how the parts fit together. */
-    private readonly asset: number,
+    /** @internal */
+    readonly resources: Resources,
+    /** @internal The core's record of how the parts fit together. */
+    readonly asset: number,
   ) {}
 
   get bounds(): ModelBounds {
@@ -153,12 +164,12 @@ export async function loadModel(
 ): Promise<Model> {
   const { bytes, url } = await read(source);
   const base = options.baseUrl ? new URL(options.baseUrl, document.baseURI) : url;
+  const referred = referrer(base, options.read);
 
   engine.assertAlive();
   const buffers = await Promise.all(
     model_buffer_uris(bytes).map(async (uri) => {
-      const response = await fetchOk(resolve(uri, base));
-      return new Uint8Array(await response.arrayBuffer());
+      return new Uint8Array(await (await referred(uri)).arrayBuffer());
     }),
   );
   engine.assertAlive();
@@ -208,10 +219,7 @@ export async function loadModel(
       let blob = blobs.get(index);
       if (!blob) {
         const { uri } = description.images[index]!;
-        blob =
-          uri === null
-            ? Promise.resolve(embedded[index]!)
-            : fetchOk(resolve(uri, base)).then((response) => response.blob());
+        blob = uri === null ? Promise.resolve(embedded[index]!) : referred(uri);
         blobs.set(index, blob);
       }
       return blob;
@@ -294,7 +302,24 @@ export async function loadModel(
   return new Model(engine, description, resources, asset);
 }
 
-async function read(source: ModelSource): Promise<{ bytes: Uint8Array; url?: URL }> {
+/**
+ * Gets the files a model or scene refers to, which may only be `data:` URIs and
+ * paths relative to it: from `read` if given, or else by fetching them.
+ * @internal
+ */
+export function referrer(base: URL | undefined, read: ReadReference | undefined) {
+  return async (uri: string): Promise<Blob> => {
+    check_model_uri(uri);
+    if (read && !/^data:/i.test(uri)) {
+      const found = await read(decodeURIComponent(uri));
+      return found instanceof Blob ? found : new Blob([found as Uint8Array<ArrayBuffer>]);
+    }
+    return (await fetchOk(resolve(uri, base))).blob();
+  };
+}
+
+/** @internal A model's or scene's bytes, and the URL they came from, if one. */
+export async function read(source: ModelSource): Promise<{ bytes: Uint8Array; url?: URL }> {
   if (typeof source === "string" || source instanceof URL) {
     const url = new URL(source, document.baseURI);
     const response = await fetchOk(url);

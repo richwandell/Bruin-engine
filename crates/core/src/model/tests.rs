@@ -507,10 +507,95 @@ fn ignores_skins_whose_joints_are_outside_the_scene() {
     assert_eq!(model.description.warnings.len(), 1);
 }
 
+/// The triangle with two morph targets: one named and given every vertex, one
+/// that changes a single vertex through a sparse accessor.
+fn shaped() -> (Value, Vec<u8>) {
+    let (mut document, mut bin) = triangle();
+    bin.resize(44, 0);
+    // 44: how the first target moves each vertex, then its normals.
+    bin.extend(bytes(&[0., 0., 1., 0., 0., 1., 0., 0., 1.]));
+    bin.extend(bytes(&[0.; 9]));
+    // 116: the second target's one index, then at 120 its movement.
+    bin.extend(shorts(&[2, 0]));
+    bin.extend(bytes(&[0., 3., 0.]));
+    document["buffers"][0]["byteLength"] = json!(132);
+    document["bufferViews"].as_array_mut().unwrap().extend(
+        [(44, 36), (80, 36), (116, 2), (120, 12)].map(
+            |(offset, length)| json!({ "buffer": 0, "byteOffset": offset, "byteLength": length }),
+        ),
+    );
+    document["accessors"].as_array_mut().unwrap().extend([
+        json!({ "bufferView": 2, "componentType": F32, "count": 3, "type": "VEC3" }),
+        json!({ "bufferView": 3, "componentType": F32, "count": 3, "type": "VEC3" }),
+        json!({ "componentType": F32, "count": 3, "type": "VEC3", "sparse": {
+            "count": 1,
+            "indices": { "bufferView": 4, "componentType": U16 },
+            "values": { "bufferView": 5 }
+        } }),
+    ]);
+    document["meshes"][0] = json!({
+        "primitives": [{
+            "attributes": { "POSITION": 0 },
+            "indices": 1,
+            "targets": [{ "POSITION": 2, "NORMAL": 3 }, { "POSITION": 4 }]
+        }],
+        "weights": [0.25, 0.0],
+        "extras": { "targetNames": ["jawOpen"] }
+    });
+    (document, bin)
+}
+
+#[test]
+fn loads_morph_targets() {
+    let (document, bin) = shaped();
+    let model = load(&glb(&document, &bin), &[]).unwrap();
+    assert!(model.description.warnings.is_empty());
+    // Without normals in the primitive, the mesh gets face normals and its
+    // vertices are split, targets and all.
+    let mesh = &model.meshes[0];
+    assert_eq!(mesh.morph_defaults, vec![0.25, 0.0]);
+    let names: Vec<_> = mesh.morphs.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["jawOpen", "1"]);
+    assert_eq!(mesh.morphs[0].positions, vec![Vec3::Z; 3]);
+    assert_eq!(mesh.morphs[1].positions[0], Vec3::ZERO);
+    assert_eq!(mesh.morphs[1].positions[2], Vec3::new(0., 3., 0.));
+    assert!(mesh.morphs[0].normals.is_empty());
+    assert!(model.description.nodes[0].weights.is_empty());
+
+    // With normals, the targets keep theirs, and a node may set other weights.
+    let (mut document, bin) = shaped();
+    document["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = json!(3);
+    document["nodes"][0]["weights"] = json!([1.0, 0.5]);
+    let model = load(&glb(&document, &bin), &[]).unwrap();
+    assert_eq!(model.meshes[0].morphs[0].normals.len(), 3);
+    assert_eq!(model.description.nodes[0].weights, vec![1.0, 0.5]);
+}
+
+#[test]
+fn rejects_broken_morph_targets() {
+    let broken = |change: fn(&mut Value)| {
+        let (mut document, bin) = shaped();
+        change(&mut document);
+        load(&glb(&document, &bin), &[]).unwrap_err().to_string()
+    };
+    let target = |d: &mut Value| d["accessors"][2]["count"] = json!(2);
+    assert!(broken(target).contains("counts differ"));
+    let kind = |d: &mut Value| d["accessors"][2]["type"] = json!("VEC2");
+    assert!(broken(kind).contains("wrong type"));
+    let index =
+        |d: &mut Value| d["meshes"][0]["primitives"][0]["targets"][0]["POSITION"] = json!(99);
+    assert!(broken(index).contains("out of range"));
+    let many = |d: &mut Value| {
+        let one = d["meshes"][0]["primitives"][0]["targets"][1].clone();
+        d["meshes"][0]["primitives"][0]["targets"] = json!(vec![one; 257]);
+    };
+    assert!(broken(many).contains("too many morph targets"));
+}
+
 /// Damaged input must produce `Ok` or `Err`, never a panic.
 #[test]
 fn never_panics_on_damaged_files() {
-    for (document, bin) in [triangle(), rigged()] {
+    for (document, bin) in [triangle(), rigged(), shaped()] {
         damage(document, bin);
     }
 }

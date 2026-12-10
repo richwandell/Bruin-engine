@@ -443,6 +443,199 @@ try {
     assert.equal((await sample()).error, 0);
   });
 
+  await check("morph targets move each instance on the GPU and in raycasts", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      const model = await engine.loadModel("fixtures/morph.glb");
+      const [above, below] = [0.35, -0.65].map((y) => model.instantiate({ position: [0, y, 0] }));
+      const at = (x, y) => ({
+        green: window.pixel(x, y)[1],
+        hit: engine.raycast([x, y, 5], [0, 0, -1]) !== null,
+      });
+      const look = () => [at(0, 0.35), at(0.5, 0.35), at(0, -0.65), at(0.5, -0.65), at(0, -0.05)];
+      const rest = look();
+      below.setMorph("right", 1);
+      const one = look();
+      above.setMorph("right", 1).setMorph("up", 0.5);
+      below.setMorph("right", 0).setMorph("up", 1);
+      const both = { raised: at(0.5, 0.65), lifted: at(0, -0.05), left: at(0, -0.65) };
+      const error = (run) => {
+        try {
+          run();
+        } catch (thrown) {
+          return thrown.message;
+        }
+      };
+      const out = {
+        warnings: model.warnings,
+        names: above.morphs,
+        weight: below.getMorph("up"),
+        rest,
+        one,
+        both,
+        draws: engine.stats.drawCalls,
+        unknown: error(() => above.setMorph("jaw", 1)),
+        infinite: error(() => above.setMorph("up", Infinity)),
+      };
+      for (const entity of [above, below]) entity.destroy();
+      model.destroy();
+      return out;
+    });
+    const shown = { green: 255, hit: true };
+    const empty = { green: 0, hit: false };
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.names, ["right", "up"]);
+    assert.equal(result.weight, 1);
+    assert.deepEqual(result.rest, [shown, empty, shown, empty, empty]);
+    assert.deepEqual(result.one, [shown, empty, empty, shown, empty]);
+    assert.deepEqual(result.both, { raised: shown, lifted: shown, left: empty });
+    assert.equal(result.draws, 1, "instances of a morphing mesh share a draw call");
+    assert.match(result.unknown, /No morph target "jaw".*"right", "up"/);
+    assert.match(result.infinite, /finite/);
+  });
+
+  await check("morph targets turn normals, ride on skins and cast shadows", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      engine.environment
+        .setAmbient({ intensity: 0.1 })
+        .setSun({ direction: [0, 0, -1], intensity: 1, shadows: false });
+      let { model, instance } = await window.show("fixtures/morph-normals.glb");
+      const facing = window.pixel(0, 0)[0];
+      instance.setMorph("turn", 1);
+      const turned = window.pixel(0, 0)[0];
+      instance.destroy();
+      model.destroy();
+
+      ({ model, instance } = await window.show("fixtures/morph-skinned.glb"));
+      instance.animator.play("Move", { loop: false });
+      instance.animator.time = 1;
+      engine.step(0);
+      instance.setMorph("up", 1);
+      const skinned = {
+        there: window.pixel(0.5, 0.6)[1],
+        gone: window.pixel(0.5, 0)[1],
+        hit: engine.raycast([0.5, 0.6, 5], [0, 0, -1])?.entity.name ?? null,
+      };
+      instance.destroy();
+      model.destroy();
+
+      // A wall behind the square, with the sun from the side: the shadow falls
+      // half a unit to the right of it.
+      engine.environment.setSun({ direction: [1, 0, -1], shadows: true, shadowExtent: 3 });
+      const mesh = engine.createPlane({ width: 6, depth: 6 });
+      const wall = engine.spawn({ mesh, position: [0, 0, -0.5], euler: [Math.PI / 2, 0, 0] });
+      ({ model, instance } = await window.show("fixtures/morph.glb"));
+      const before = window.pixel(0.5, 0)[0];
+      instance.setMorph("up", 1);
+      const after = window.pixel(0.5, 0)[0];
+      const moved = window.pixel(0.5, 0.6)[0];
+      instance.destroy();
+      model.destroy();
+      wall.destroy();
+      mesh.destroy();
+      engine.environment.setSun({ shadows: false });
+      return { facing, turned, skinned, before, after, moved };
+    });
+    assert.ok(result.facing > result.turned + 40, JSON.stringify(result));
+    assert.deepEqual(result.skinned, { there: 255, gone: 0, hit: "Mesh" });
+    assert.ok(result.after > result.before + 30, JSON.stringify(result));
+    assert.ok(result.after > result.moved + 30, JSON.stringify(result));
+  });
+
+  await check("a face capture is performed on a model as the engine steps", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine } = window.game;
+      const model = await engine.loadModel("fixtures/morph.glb");
+      const instance = model.instantiate({ position: [0, 0.35, 0] });
+      const text = (value) => new TextEncoder().encode(JSON.stringify(value));
+      const line = await engine.loadFaceCapture(text({
+        format: "bruin-face-capture",
+        version: 1,
+        shapes: ["right", "up"],
+        frames: [{ t: 0, weights: [0, 0] }, { t: 1, weights: [1, 0] }],
+      }));
+      const refused = await engine.loadFaceCapture(text({})).then(() => "loaded", (e) => e.message);
+      const error = (run) => {
+        try {
+          run();
+        } catch (thrown) {
+          return thrown.message;
+        }
+      };
+
+      let finished = 0;
+      const acting = instance.playFace(line, { loop: false, fade: 0 });
+      acting.onFinished(() => finished++);
+      engine.step(0.5);
+      const halfway = {
+        weight: instance.getMorph("right"),
+        time: acting.time,
+        same: instance.face === acting,
+      };
+      engine.step(0.6);
+      const end = {
+        weight: instance.getMorph("right"),
+        finished,
+        hit: engine.raycast([0.5, 0.35, 5], [0, 0, -1]) !== null,
+      };
+      engine.step(0.1);
+      const after = {
+        weight: instance.getMorph("right"),
+        playing: acting.playing,
+        face: instance.face,
+        finished,
+      };
+
+      // A live face, turning the whole model with the head.
+      const turned = (angle) => {
+        const [c, s] = [Math.cos(angle), Math.sin(angle)];
+        return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, -60, 1];
+      };
+      const sample = { shapes: ["up"], weights: [1], head: turned(0.5), neutralHead: turned(0) };
+      const live = instance.poseFace(sample, { turn: instance });
+      const worn = instance.getMorph("up");
+      engine.step(0);
+      engine.step(0);
+      const turn = instance.rotation[1];
+      const kept = instance.poseFace(sample, { turn: instance }) === live;
+      instance.stopFace({ fade: 0 });
+      engine.step(0);
+      const settled = { rotation: instance.rotation, position: instance.position };
+
+      const plain = engine.spawn();
+      const nothing = error(() => plain.playFace(line));
+      const info = [line.duration, line.frames, line.calibrated, [...line.shapes]];
+      const looping = instance.playFace(line);
+      line.destroy();
+      engine.step(0.25);
+      const carried = looping.playing && instance.getMorph("right") > 0;
+      const gone = error(() => instance.playFace(line));
+      instance.destroy();
+      plain.destroy();
+      model.destroy();
+      return {
+        info, refused, halfway, end, after, worn, turn, kept, settled, nothing, carried, gone,
+        left: looping.playing,
+      };
+    });
+    assert.deepEqual(result.info, [1, 2, false, ["right", "up"]]);
+    assert.match(result.refused, /invalid face capture/);
+    assert.deepEqual(result.halfway, { weight: 0.5, time: 0.5, same: true });
+    assert.deepEqual(result.end, { weight: 1, finished: 1, hit: true });
+    assert.deepEqual(result.after, { weight: 0, playing: false, face: null, finished: 1 });
+    assert.equal(result.worn, 1);
+    assert.ok(Math.abs(result.turn - Math.sin(0.25)) < 1e-5, `turned ${result.turn}`);
+    assert.ok(result.kept, "a live face is one performance");
+    assert.deepEqual(result.settled.rotation, [0, 0, 0, 1]);
+    assert.ok(Math.abs(result.settled.position[1] - 0.35) < 1e-6);
+    assert.ok(Math.abs(result.settled.position[0]) < 1e-6);
+    assert.match(result.nothing, /no morph targets/);
+    assert.ok(result.carried, "a destroyed capture carries on where it plays");
+    assert.match(result.gone, /does not exist/);
+    assert.equal(result.left, false, "destroying the entity ends its performance");
+  });
+
   await check("bad models are rejected without leaking or breaking the engine", async () => {
     const result = await page.evaluate(async () => {
       const { engine } = window.game;
@@ -1466,6 +1659,274 @@ try {
       engine.destroy();
       if (entity.alive) throw new Error("entity outlived the engine");
     });
+  });
+
+  const courtyard = await serve("courtyard");
+
+  await check("a scene file builds its level, with models, physics and settings", async () => {
+    await page.goto(courtyard);
+    await loaded("courtyard");
+    await page.waitForTimeout(1500);
+    const result = await page.evaluate(() => {
+      const { engine, world } = window.courtyard;
+      engine.stop();
+      const scene = world();
+      const robot = scene.find("Robot");
+      const crate = scene.find("Crate 3");
+      engine.render();
+      const gl = engine.canvas.getContext("webgl2");
+      return {
+        error: gl.getError(),
+        entities: scene.entities.length,
+        roots: scene.roots.map((e) => e.name),
+        clip: robot.animator.current,
+        bone: robot.find("Head") !== undefined,
+        orb: scene.find("Orb").mesh !== null && scene.find("Orb").material !== null,
+        crate: crate.position[1],
+        resting: Math.abs(crate.velocity[1]) < 0.05,
+        camera: engine.camera.forward[1] < 0,
+        post: engine.postProcessing.vignette,
+        warnings: window.courtyard.scene.warnings,
+        bounds: scene.find("Fountain").bounds,
+        stats: engine.stats,
+      };
+    });
+    assert.equal(result.error, 0);
+    assert.ok(result.entities > 40, String(result.entities));
+    assert.deepEqual(result.roots.slice(0, 4), ["Ground", "Floor slab", "Walls", "Fountain"]);
+    assert.equal(result.clip, "Wave");
+    assert.ok(result.bone && result.orb && result.camera, JSON.stringify(result));
+    // The crate stacked on two others is still up there.
+    assert.ok(result.crate > 1.3 && result.crate < 1.7 && result.resting, JSON.stringify(result));
+    assert.ok(Math.abs(result.post - 0.22) < 1e-6, String(result.post));
+    assert.deepEqual(result.warnings, []);
+    assert.ok(result.bounds.max[1] > 2.2 && result.bounds.size[0] > 3.5, JSON.stringify(result));
+    assert.ok(result.stats.drawCalls > 20, JSON.stringify(result.stats));
+    await page.screenshot({ path: `${output}/courtyard.png` });
+  });
+
+  await check("scene instances can be repeated, hung on parents and destroyed", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine, scene, world } = window.courtyard;
+      const count = () => engine.stats.entities;
+      world().destroy();
+      engine.step(0);
+      const empty = count();
+      engine.camera.position = [1, 2, 3];
+      const first = scene.instantiate({ settings: false });
+      const one = count() - empty;
+      const second = scene.instantiate({ settings: false });
+      const two = count() - empty;
+      const kept = engine.camera.position;
+      first.destroy();
+      second.destroy();
+      const message = (run) => {
+        try {
+          run();
+        } catch (error) {
+          return error.message;
+        }
+      };
+      const holder = engine.spawn();
+      const parented = message(() => scene.instantiate({ parent: holder }));
+      holder.destroy();
+
+      // A scene from memory, reading its files from somewhere of its own.
+      const asked = [];
+      const small = {
+        format: "bruin-scene",
+        version: 1,
+        textures: { stones: { src: "art/paving%20stones.png" } },
+        materials: { floor: { texture: "stones" } },
+        meshes: { floor: { type: "plane" } },
+        models: { tree: "../models/tree.glb" },
+        entities: [
+          { name: "Floor", mesh: "floor", material: "floor", visible: false },
+          { name: "Tree", model: "tree" },
+        ],
+      };
+      const bytes = async (url) => (await fetch(url)).blob();
+      const loaded = await engine.loadScene(new TextEncoder().encode(JSON.stringify(small)), {
+        read: (path) => {
+          asked.push(path);
+          return bytes(path.endsWith(".png") ? "textures/paving.png" : "models/tree.glb");
+        },
+      });
+      const hung = engine.spawn({ position: [0, 5, 0] });
+      const placed = loaded.instantiate({ parent: hung });
+      const out = {
+        empty,
+        one,
+        two,
+        kept,
+        parented,
+        asked: asked.sort(),
+        visible: placed.find("Floor").visible,
+        under: placed.find("Tree").worldPosition,
+        textured: placed.find("Floor").material.options.texture !== null,
+      };
+      placed.destroy();
+      hung.destroy();
+      loaded.destroy();
+      out.after = count();
+      out.destroyed = message(() => loaded.instantiate());
+
+      const fails = (text, options) =>
+        engine.loadScene(new TextEncoder().encode(text), options).then(
+          () => "loaded",
+          (error) => error.message,
+        );
+      out.errors = [
+        await fails("{}"),
+        await fails(JSON.stringify({ ...small, models: { tree: "https://example.com/a.glb" } })),
+        await fails(JSON.stringify(small)),
+        await fails(
+          JSON.stringify({ ...small, entities: [{ model: "tree", animation: { clip: "Fly" } }] }),
+          { read: (path) => bytes(path.endsWith(".png") ? "textures/paving.png" : "models/tree.glb") },
+        ),
+      ];
+      return out;
+    });
+    assert.ok(result.one > 40, String(result.one));
+    assert.equal(result.two, result.one * 2);
+    assert.deepEqual(result.kept, [1, 2, 3]);
+    assert.match(result.parented, /without a parent/);
+    assert.deepEqual(result.asked, ["../models/tree.glb", "art/paving stones.png"]);
+    assert.equal(result.visible, false);
+    assert.deepEqual(result.under, [0, 5, 0]);
+    assert.equal(result.textured, true);
+    assert.equal(result.after, result.empty);
+    assert.match(result.destroyed, /destroyed/);
+    assert.match(result.errors[0], /format: must be "bruin-scene"/);
+    assert.match(result.errors[1], /only relative and data: URIs/);
+    assert.match(result.errors[2], /pass baseUrl/);
+    assert.match(result.errors[3], /no animation "Fly"/);
+  });
+
+  await check("what the engine holds is saved as a scene file that draws the same", async () => {
+    const result = await page.evaluate(async () => {
+      const { engine, MeshBuilder } = window.courtyard;
+      const { camera, environment } = engine;
+      for (const entity of [...engine.entities]) entity.destroy();
+      engine.step(0);
+
+      // A painted texture, one from pixels, built and custom meshes, water,
+      // swaying leaves, a light and a still model.
+      const canvas = new OffscreenCanvas(64, 64);
+      const paint = canvas.getContext("2d");
+      for (let i = 0; i < 64; i++) {
+        paint.fillStyle = `hsl(${i * 11} 60% 50%)`;
+        paint.fillRect((i % 8) * 8, Math.floor(i / 8) * 8, 8, 8);
+      }
+      const painted = await engine.createTextureFromImage(canvas, { wrap: "mirror" });
+      const dots = engine.createTexture(
+        { width: 2, height: 2, data: new Uint8Array([255, 255, 255, 255, 40, 40, 40, 255,
+          40, 40, 40, 255, 255, 255, 255, 255]) },
+        { filter: "nearest" },
+      );
+      const ground = engine.spawn({
+        name: "Ground",
+        mesh: engine.createPlane({ width: 14, depth: 14 }),
+        material: engine.createMaterial({ texture: painted, textureRepeat: [3, 3] }),
+      });
+      const props = engine.spawn({ name: "Props", position: [0, 0.01, 0] });
+      const builder = new MeshBuilder();
+      builder.rod([0, 0, 0], [0, 1.5, 0], [0.3, 0.15], "#5a3d2a");
+      builder.blob([0, 2, 0], [1, 0.9, 1], "#c8361f", { bend: 1, seed: 3 });
+      const leaves = engine.createMaterial({ sway: 0.2, roughness: 0.9 });
+      engine.spawn({ name: "Maple", parent: props, mesh: engine.createMesh(builder),
+        material: leaves, position: [-2.5, 0, 0], scale: 1.2, euler: [0, 0.7, 0] });
+      engine.spawn({ name: "Block", parent: props, mesh: engine.createBox(),
+        material: engine.createMaterial({ texture: dots, emissive: "#4060ff", emissiveIntensity: 2 }),
+        position: [2, 0.5, 1] });
+      engine.spawn({
+        name: "Pond",
+        parent: props,
+        mesh: engine.createMesh({
+          positions: [-1, 0.05, 1, 1, 0.05, 1, 1, 0.05, 3, -1, 0.05, 3],
+          colors: [0.1, 0, 0, 1, 0.2, 0, 0, 1, 0.1, 0, 0, 1, 0.05, 0, 0, 1],
+          colorSpace: "linear",
+          indices: [0, 2, 1, 0, 3, 2],
+        }),
+        material: engine.createMaterial({ water: { shallow: "#5e8a78", waveHeight: 0.07 } }),
+        castShadow: false,
+      });
+      engine.spawn({ name: "Lamp", position: [1, 2, 2],
+        light: { color: "#ffbe6a", intensity: 7, range: 8 } });
+      const model = await engine.loadModel("models/tree.glb");
+      model.instantiate({ position: [3, 0, -3] });
+      engine.spawn({ name: "Unsaved", position: [0, 9, 0] });
+      environment.setSky({ clouds: 0.3 }).setFog({ near: 8, far: 40, color: "#a8738a" });
+      engine.setPostProcessing({ bloom: false, saturation: 1.2, vignette: 0.3 });
+      camera.setPerspective({ fov: 0.8, near: 0.3, far: 200 });
+      camera.position = [0, 5, 9];
+      camera.lookAt([0, 0.5, 0]);
+
+      const pixels = () => {
+        engine.render();
+        const gl = engine.canvas.getContext("webgl2");
+        const out = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA,
+          gl.UNSIGNED_BYTE, out);
+        return out;
+      };
+      const before = pixels();
+      const draws = engine.stats.drawCalls;
+      const roots = [...engine.entities].filter((e) => !e.parent && e.name !== "Unsaved");
+      const saved = await engine.exportScene({ name: "Saved", roots, textureFolder: "art" });
+      const bodied = engine.spawn({ body: { type: "static", shape: { type: "sphere", radius: 1 } } });
+      const warned = (await engine.exportScene({ roots: [bodied] })).warnings;
+      const empty = await engine.exportScene({ roots: [] }).then(() => "saved", (e) => e.message);
+
+      // Start again from nothing but the file.
+      for (const entity of [...engine.entities]) entity.destroy();
+      environment.setSky(null).setFog(null).setBackground("#000000");
+      engine.setPostProcessing(null);
+      camera.position = [0, 0, 0];
+      const level = await engine.loadScene(new TextEncoder().encode(saved.scene), {
+        read: (path) => saved.files.get(path),
+      });
+      const world = level.instantiate();
+      const after = pixels();
+      let total = 0;
+      let far = 0;
+      for (let i = 0; i < before.length; i++) {
+        const difference = Math.abs(before[i] - after[i]);
+        total += difference;
+        if (difference > 8) far++;
+      }
+      const file = JSON.parse(saved.scene);
+      const out = {
+        mean: total / before.length,
+        far: far / before.length,
+        lit: before.some((v, i) => i % 4 !== 3 && v > 60),
+        draws: [draws, engine.stats.drawCalls],
+        files: [...saved.files.keys()].sort(),
+        types: [...saved.files.values()].every((blob) => blob.type === "image/png"),
+        textures: Object.keys(file.textures).length,
+        post: file.postProcessing,
+        names: world.roots.map((e) => e.name),
+        warnings: saved.warnings,
+        warned,
+        empty,
+      };
+      world.destroy();
+      level.destroy();
+      model.destroy();
+      void ground;
+      return out;
+    });
+    assert.ok(result.lit, "nothing was drawn");
+    assert.ok(result.mean < 0.5 && result.far < 0.005, JSON.stringify(result));
+    assert.equal(result.draws[1], result.draws[0]);
+    assert.ok(result.textures === 2 && result.files.length === 2, String(result.files));
+    assert.ok(result.files.every((path) => /^art\/[\w-]+\.png$/.test(path)), String(result.files));
+    assert.ok(result.types);
+    assert.equal(result.post.bloom.strength, 0);
+    assert.deepEqual(result.names.slice(0, 2), ["Ground", "Props"]);
+    assert.deepEqual(result.warnings, []);
+    assert.match(result.warned[0], /physics is not saved/);
+    assert.match(result.empty, /no roots/);
   });
 
   await check("no errors or WebGL warnings in the console", async () => {

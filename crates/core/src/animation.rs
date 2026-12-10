@@ -214,6 +214,11 @@ impl Animator {
         self.layers.iter().find(|l| l.goal > 0.0)
     }
 
+    /// The handles of the clips it can play.
+    pub fn clips(&self) -> &[u32] {
+        &self.clips
+    }
+
     /// Index of the clip being played or faded to.
     pub fn current(&self) -> Option<usize> {
         self.current_layer().map(|l| l.clip)

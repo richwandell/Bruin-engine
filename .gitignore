@@ -27,3 +27,7 @@ dist/
 .idea/
 .vscode/
 .claude/settings.local.json
+
+# Face tracker files fetched by studio/setup.mjs
+/studio/public/mediapipe/
+/studio/public/sample/

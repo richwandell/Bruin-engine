@@ -112,15 +112,21 @@ pub fn raycast(scene: &Scene, ray: Ray, max_distance: f32, ignore: Option<u32>) 
         let hit = match scene.joint_matrices(entity) {
             // Posed vertices are already in world space.
             Some(palette) => {
+                let scale = palette
+                    .iter()
+                    .flat_map(|m| [m.x_axis, m.y_axis, m.z_axis])
+                    .map(|axis| axis.truncate().length())
+                    .fold(0.0, f32::max);
+                let reach = mesh.morph_reach(&entity.morph) * scale;
                 if !hits_aabb(
                     ray.origin,
                     ray.direction,
-                    mesh.skinned_bounds(&palette),
+                    mesh.skinned_bounds(&palette).expanded(reach),
                     limit,
                 ) {
                     continue;
                 }
-                let positions = mesh.skinned_positions(&palette);
+                let positions = mesh.skin(&mesh.morphed_positions(&entity.morph), &palette);
                 let triangles = mesh
                     .indices
                     .as_chunks::<3>()
@@ -140,10 +146,12 @@ pub fn raycast(scene: &Scene, ray: Ray, max_distance: f32, ignore: Option<u32>) 
                 // which keeps the ray parameter equal to world space distance.
                 let origin = inverse.transform_point3(ray.origin);
                 let direction = inverse.transform_vector3(ray.direction);
-                if !hits_aabb(origin, direction, mesh.bounds, limit) {
+                if !hits_aabb(origin, direction, mesh.morphed_bounds(&entity.morph), limit) {
                     continue;
                 }
-                nearest(origin, direction, mesh.triangles(), limit).map(|(t, triangle)| {
+                let positions = mesh.morphed_positions(&entity.morph);
+                let triangles = mesh.triangles_of(&positions);
+                nearest(origin, direction, triangles, limit).map(|(t, triangle)| {
                     let normal = inverse.transpose().transform_vector3(face_normal(triangle));
                     (t, normal)
                 })

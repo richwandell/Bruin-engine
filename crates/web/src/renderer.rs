@@ -6,7 +6,7 @@ use crate::post::{Post, Settings};
 use crate::tracer::Tracer;
 use bruin_core::arena::Arena;
 use bruin_core::camera::Projection;
-use bruin_core::geometry::Geometry;
+use bruin_core::geometry::{Geometry, MorphTarget};
 use bruin_core::glam::{Mat4, Vec3};
 use bruin_core::material::{Material, Surface, TextureSlot};
 use bruin_core::particles::FLOATS_PER_PARTICLE;
@@ -24,9 +24,13 @@ const INSTANCE_ATTRIBUTE: u32 = 3;
 const COLOR_ATTRIBUTE: u32 = 7;
 const JOINTS_ATTRIBUTE: u32 = 8;
 const WEIGHTS_ATTRIBUTE: u32 = 9;
-const FIRST_JOINT_ATTRIBUTE: u32 = 10;
+const DEFORM_ATTRIBUTE: u32 = 10;
 const SHADOW_UNIT: u32 = 1;
 const JOINT_UNIT: u32 = 6;
+const MORPH_DELTA_UNIT: u32 = 14;
+const MORPH_PAIR_UNIT: u32 = 15;
+/// Must match `common.vert.glsl`, as for both morph textures.
+const MORPH_TEXTURE_WIDTH: usize = 1024;
 /// Must match the layout in `common.vert.glsl`: four texels per matrix.
 const JOINT_TEXTURE_WIDTH: usize = 1024;
 /// `TEXTURE_MAX_ANISOTROPY_EXT`
@@ -56,6 +60,8 @@ uniforms!(pub(crate) Uniforms {
     view_proj,
     inverse_view_proj,
     joints,
+    morph_deltas,
+    morph_pairs,
     wind,
     interactor,
     camera_position,
@@ -196,6 +202,8 @@ struct GpuMesh {
     colors: Option<WebGlBuffer>,
     /// Joint indices and weights of a skinned mesh.
     skinning: Option<[WebGlBuffer; 2]>,
+    /// What each morph target adds, one layer of a texture array each.
+    morphs: Option<WebGlTexture>,
     index_count: i32,
 }
 
@@ -223,6 +231,9 @@ struct Resources {
     white_texture: WebGlTexture,
     instance_buffer: WebGlBuffer,
     joint_texture: WebGlTexture,
+    morph_pair_texture: WebGlTexture,
+    /// Bound where a mesh has no morph targets, so the sampler has a texture.
+    no_morphs: WebGlTexture,
 }
 
 impl Resources {
@@ -338,6 +349,15 @@ impl Resources {
             gl.tex_parameteri(Gl::TEXTURE_2D, parameter, Gl::NEAREST as i32);
         }
 
+        let morph_pair_texture = gl.create_texture().ok_or("could not create texture")?;
+        gl.active_texture(Gl::TEXTURE0 + MORPH_PAIR_UNIT);
+        gl.bind_texture(Gl::TEXTURE_2D, Some(&morph_pair_texture));
+        for parameter in [Gl::TEXTURE_MIN_FILTER, Gl::TEXTURE_MAG_FILTER] {
+            gl.tex_parameteri(Gl::TEXTURE_2D, parameter, Gl::NEAREST as i32);
+        }
+        upload_pairs(gl, &[]);
+        let no_morphs = morph_texture(gl, 2, &[vec![0.0; 8]]).ok_or("could not create texture")?;
+
         gl.active_texture(Gl::TEXTURE0);
         let white_texture = upload_texture(
             gl,
@@ -368,6 +388,8 @@ impl Resources {
             white_texture,
             instance_buffer: gl.create_buffer().ok_or("could not create buffer")?,
             joint_texture,
+            morph_pair_texture,
+            no_morphs,
         })
     }
 }
@@ -474,7 +496,7 @@ fn upload_mesh(gl: &Gl, geometry: &Geometry) -> Option<GpuMesh> {
         gl.enable_vertex_attrib_array(location);
         gl.vertex_attrib_pointer_with_i32(location, size, Gl::FLOAT, false, stride, offset);
     }
-    for location in (INSTANCE_ATTRIBUTE..INSTANCE_ATTRIBUTE + 4).chain([FIRST_JOINT_ATTRIBUTE]) {
+    for location in (INSTANCE_ATTRIBUTE..INSTANCE_ATTRIBUTE + 4).chain([DEFORM_ATTRIBUTE]) {
         gl.enable_vertex_attrib_array(location);
         gl.vertex_attrib_divisor(location, 1);
     }
@@ -526,14 +548,96 @@ fn upload_mesh(gl: &Gl, geometry: &Geometry) -> Option<GpuMesh> {
     }
     gl.bind_vertex_array(None);
 
+    // If this fails (a mesh too large for the device), it is drawn unmorphed.
+    let morphs = (!geometry.morphs.is_empty())
+        .then(|| {
+            let layers: Vec<Vec<f32>> = geometry.morphs.iter().map(morph_texels).collect();
+            morph_texture(gl, geometry.positions.len() * 2, &layers)
+        })
+        .flatten();
+
     Some(GpuMesh {
         vao,
         vertices,
         indices,
         colors,
         skinning,
+        morphs,
         index_count: geometry.indices.len() as i32,
     })
+}
+
+/// A target as texels: for each vertex, its movement and its normal's.
+fn morph_texels(target: &MorphTarget) -> Vec<f32> {
+    let mut out = Vec::with_capacity(target.positions.len() * 8);
+    for (i, p) in target.positions.iter().enumerate() {
+        let n = target.normals.get(i).copied().unwrap_or_default();
+        out.extend_from_slice(&[p.x, p.y, p.z, 0.0, n.x, n.y, n.z, 0.0]);
+    }
+    out
+}
+
+/// A texture array with one layer for each list of `texels` four-float texels.
+/// Leaves it bound to the morph unit.
+fn morph_texture(gl: &Gl, texels: usize, layers: &[Vec<f32>]) -> Option<WebGlTexture> {
+    let rows = texels.div_ceil(MORPH_TEXTURE_WIDTH);
+    let limit = |parameter: u32| {
+        let value = gl.get_parameter(parameter).ok().and_then(|v| v.as_f64());
+        value.unwrap_or(0.0) as usize
+    };
+    if rows > limit(Gl::MAX_TEXTURE_SIZE) || layers.len() > limit(Gl::MAX_ARRAY_TEXTURE_LAYERS) {
+        return None;
+    }
+    let layer = rows * MORPH_TEXTURE_WIDTH * 4;
+    let mut data = Vec::with_capacity(layer * layers.len());
+    for values in layers {
+        data.extend_from_slice(values);
+        data.resize(data.len().next_multiple_of(layer), 0.0);
+    }
+    let texture = gl.create_texture()?;
+    gl.active_texture(Gl::TEXTURE0 + MORPH_DELTA_UNIT);
+    gl.bind_texture(Gl::TEXTURE_2D_ARRAY, Some(&texture));
+    for parameter in [Gl::TEXTURE_MIN_FILTER, Gl::TEXTURE_MAG_FILTER] {
+        gl.tex_parameteri(Gl::TEXTURE_2D_ARRAY, parameter, Gl::NEAREST as i32);
+    }
+    let result = gl.tex_image_3d_with_opt_array_buffer_view(
+        Gl::TEXTURE_2D_ARRAY,
+        0,
+        Gl::RGBA32F as i32,
+        MORPH_TEXTURE_WIDTH as i32,
+        rows as i32,
+        layers.len() as i32,
+        0,
+        Gl::RGBA,
+        Gl::FLOAT,
+        Some(&js_sys::Float32Array::from(data.as_slice())),
+    );
+    if result.is_err() {
+        gl.delete_texture(Some(&texture));
+        return None;
+    }
+    Some(texture)
+}
+
+/// Writes this frame's morph targets and weights into the pair texture, which
+/// must be bound to the active unit.
+fn upload_pairs(gl: &Gl, pairs: &[f32]) {
+    let row = MORPH_TEXTURE_WIDTH * 2;
+    let mut data = pairs.to_vec();
+    data.resize(data.len().max(1).next_multiple_of(row), 0.0);
+    // A failure here (more pairs than the device allows) leaves stale shapes,
+    // which is better than stopping the game.
+    let _ = gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_array_buffer_view(
+        Gl::TEXTURE_2D,
+        0,
+        Gl::RG32F as i32,
+        MORPH_TEXTURE_WIDTH as i32,
+        (data.len() / row) as i32,
+        0,
+        Gl::RG,
+        Gl::FLOAT,
+        Some(&js_sys::Float32Array::from(data.as_slice())),
+    );
 }
 
 fn uniform_vec3(gl: &Gl, location: &gl::Uniform, v: Vec3) {
@@ -563,6 +667,9 @@ impl Frame<'_> {
         uniform_mat4(gl, &u.view_proj, self.view_projection);
         uniform_mat4(gl, &u.inverse_view_proj, self.view_projection.inverse());
         gl.uniform1i(u.joints.as_ref(), JOINT_UNIT as i32);
+        // Always set: samplers of different kinds may not share a unit.
+        gl.uniform1i(u.morph_deltas.as_ref(), MORPH_DELTA_UNIT as i32);
+        gl.uniform1i(u.morph_pairs.as_ref(), MORPH_PAIR_UNIT as i32);
         // Wrapped hourly, which keeps single precision phases smooth.
         let time = self.scene.time.rem_euclid(3600.0) as f32;
         let wind = env.wind;
@@ -699,6 +806,11 @@ impl Renderer {
         self.canvas.width().max(1) as f32 / self.canvas.height().max(1) as f32
     }
 
+    /// A texture's picture and how it is sampled.
+    pub fn texture(&self, id: u32) -> Option<(&TextureSource, Sampling)> {
+        self.textures.get(id).map(|t| (&t.source, t.sampling))
+    }
+
     pub fn has_texture(&self, id: u32) -> bool {
         self.textures.contains(id)
     }
@@ -737,6 +849,7 @@ impl Renderer {
             for buffer in mesh.skinning.iter().flatten() {
                 self.gl.delete_buffer(Some(buffer));
             }
+            self.gl.delete_texture(mesh.morphs.as_ref());
         }
     }
 
@@ -811,6 +924,12 @@ impl Renderer {
 
         self.upload_joints(&list.joints);
         let gl = &self.gl;
+        gl.active_texture(Gl::TEXTURE0 + MORPH_PAIR_UNIT);
+        gl.bind_texture(Gl::TEXTURE_2D, Some(&self.resources.morph_pair_texture));
+        upload_pairs(gl, &list.morphs);
+        gl.active_texture(Gl::TEXTURE0 + MORPH_DELTA_UNIT);
+        gl.bind_texture(Gl::TEXTURE_2D_ARRAY, Some(&self.resources.no_morphs));
+        gl.active_texture(Gl::TEXTURE0);
         gl.bind_buffer(Gl::ARRAY_BUFFER, Some(&self.resources.instance_buffer));
         gl.buffer_data_with_u8_array(
             Gl::ARRAY_BUFFER,
@@ -1143,6 +1262,11 @@ fn draw(gl: &Gl, meshes: &HashMap<u32, GpuMesh>, batch: &Batch, double_sided: bo
     }
     gl.front_face(if batch.mirrored { Gl::CW } else { Gl::CCW });
     gl.bind_vertex_array(Some(&mesh.vao));
+    if let Some(morphs) = &mesh.morphs {
+        gl.active_texture(Gl::TEXTURE0 + MORPH_DELTA_UNIT);
+        gl.bind_texture(Gl::TEXTURE_2D_ARRAY, Some(morphs));
+        gl.active_texture(Gl::TEXTURE0);
+    }
     let stride = (FLOATS_PER_INSTANCE * 4) as i32;
     let base = batch.first_instance as i32 * stride;
     for column in 0..4 {
@@ -1155,14 +1279,7 @@ fn draw(gl: &Gl, meshes: &HashMap<u32, GpuMesh>, batch: &Batch, double_sided: bo
             base + column as i32 * 16,
         );
     }
-    gl.vertex_attrib_pointer_with_i32(
-        FIRST_JOINT_ATTRIBUTE,
-        1,
-        Gl::FLOAT,
-        false,
-        stride,
-        base + 16 * 4,
-    );
+    gl.vertex_attrib_pointer_with_i32(DEFORM_ATTRIBUTE, 3, Gl::FLOAT, false, stride, base + 16 * 4);
     gl.draw_elements_instanced_with_i32(
         Gl::TRIANGLES,
         mesh.index_count,

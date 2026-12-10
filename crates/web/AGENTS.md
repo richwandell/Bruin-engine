@@ -16,7 +16,7 @@ which writes the JS bindings to `sdk/wasm`.
 
 | Shader | Role |
 | --- | --- |
-| `common.vert.glsl` | Attributes, skinning, wind (mesh and shadow passes) |
+| `common.vert.glsl` | Attributes, morph targets, skinning, wind (mesh and shadow passes) |
 | `mesh.vert`, `mesh.frag` | Standard material, normal maps, cut-outs, dithered fades |
 | `terrain.frag` | Four layer ground, surface maps (units 5, 11 to 13), wet band |
 | `water.vert`, `water.frag` | Waves, reflections, foam |
@@ -30,7 +30,8 @@ which writes the JS bindings to `sdk/wasm`.
 
 ## Frame
 
-Cull and batch (`RenderList` in core), upload joint matrices and instances,
+Cull and batch (`RenderList` in core), upload joint matrices, morph weights
+(unit 15; a mesh's targets are a texture array on unit 14) and instances,
 shadow pass (2048 map), opaque batches, sky, then transparent objects back to
 front (water first), then particles. With post-processing on, those go to multisampled offscreen
 targets instead of the canvas, followed by resolve, bloom and composite.
@@ -46,7 +47,7 @@ targets instead of the canvas, followed by resolve, bloom and composite.
 - GPU objects are only a cache of CPU data: anything new must be rebuilt in
   `Renderer::restore` after a lost context.
 - Some constants are duplicated between Rust and GLSL: vertex attribute
-  locations, `JOINT_TEXTURE_WIDTH`, `MAX_POINT_LIGHTS`, the 2048 wide rows of the
+  locations, `JOINT_TEXTURE_WIDTH`, `MORPH_TEXTURE_WIDTH`, `MAX_POINT_LIGHTS`, the 2048 wide rows of the
   ray tracing textures.
 - Rays give up after a fixed number of visits (`tracing.glsl`), which would show
   as missing shadows. Check that when changing how hierarchies are built.

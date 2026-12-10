@@ -7,12 +7,15 @@ building a game; the API rules are in [../sdk/AGENTS.md](../sdk/AGENTS.md).
 | --- | --- | --- |
 | `orb-collector` | `npm run dev:orbs` | Compact whole game: rigid bodies, sensors, lights, picking, model loading, restart |
 | `character-animation` | `npm run dev:character` | Clips driven by movement, one-shot actions, look and reach IK |
+| `courtyard` | `npm run dev:courtyard` | A level from a scene file: finding entities by name, restarting, clicking physics objects |
 
 ## Where each technique is
 
 | Technique | File |
 | --- | --- |
-| Environment set up (background, fog, sun) | either demo's `src/main.ts` |
+| Environment set up (background, fog, sun) in code | `orb-collector` or `character-animation`, `src/main.ts` |
+| A scene file | `courtyard/public/scenes/courtyard.scene.json` |
+| Loading a scene and acting on it | `courtyard/src/main.ts` |
 | Ball rolling, ground check, sensor pickups | `orb-collector/src/main.ts` |
 | Click to pick and shove, orbit camera | `orb-collector/src/main.ts` |
 | Building and tearing down a level | `orb-collector/src/main.ts` (`buildLevel`, `destroyLevel`) |
@@ -40,7 +43,9 @@ and the `build` entry in the root `package.json`, then run `npm install`.
 New games normally go in their own folder instead: see
 [../AGENTS.md](../AGENTS.md).
 
-Each demo puts its state on `window` (`window.game`,
-`window.character`) for the browser tests. If you change a demo, check
+Each demo puts its state on `window` (`window.game`, `window.character`,
+`window.courtyard`) for the browser tests. If you change a demo, check
 `../tests/smoke.mjs`, which depends on its behavior and element ids. The demos'
-models are generated: edit `../scripts`, not the `.glb` files.
+models and textures are generated: edit `../scripts`, not the files. The
+courtyard's scene file is not generated: edit it directly. It and the files
+beside it are also the studio's sample project.

@@ -9,10 +9,13 @@ package in `sdk/`. Building a game does not require touching any Rust.
 | Task | Read |
 | --- | --- |
 | Use the API in a game | [sdk/AGENTS.md](sdk/AGENTS.md): start here |
+| Describe a level as a scene file | [sdk/SCENES.md](sdk/SCENES.md) |
+| Play a recorded face on a character | [sdk/FACE.md](sdk/FACE.md) |
 | Find a worked example | [examples/AGENTS.md](examples/AGENTS.md) |
 | Change engine behavior (scene, physics, import, animation) | [crates/core/AGENTS.md](crates/core/AGENTS.md) |
 | Change rendering, shaders or wasm bindings | [crates/web/AGENTS.md](crates/web/AGENTS.md) |
 | Test an engine change | [tests/AGENTS.md](tests/AGENTS.md) |
+| Look at a game's scenes and models, or record face capture | [studio/AGENTS.md](studio/AGENTS.md) |
 | Build scripts and generated models | [scripts/AGENTS.md](scripts/AGENTS.md) |
 | User facing overview, glTF support table | [README.md](README.md) |
 
@@ -26,7 +29,8 @@ npm run setup        # once: wasm target, wasm-bindgen CLI into ./.tools, npm pa
 npm run build:wasm   # Rust -> sdk/wasm
 npm run build:sdk    # sdk/src -> sdk/dist
 npm run build        # both, plus every demo
-npm run dev          # build and serve Orb Collector (also dev:orbs, dev:character)
+npm run dev          # build and serve Orb Collector (also dev:orbs, dev:character,
+                     # dev:courtyard, dev:studio)
 npm test             # Rust tests, then browser tests
 ```
 
@@ -50,7 +54,9 @@ from here, so the engine is `../../game-engine` from a game. A game consumes the
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk"
+    "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk",
+    "assets:push": "node ../../game-engine/scripts/assets.mjs push",
+    "assets:pull": "node ../../game-engine/scripts/assets.mjs pull"
   },
   "dependencies": { "bruin-engine": "file:../../game-engine/sdk" },
   "devDependencies": { "typescript": "^7.0.2", "vite": "^8.4.0" }
@@ -69,6 +75,8 @@ const engine = realpathSync(fileURLToPath(new URL("../../game-engine/sdk", impor
 
 export default defineConfig({
   base: "./",
+  // What ships. The rest of assets/ is what it is made from.
+  publicDir: "assets/game",
   // Pre-bundling would break the SDK's relative URL to its .wasm file.
   optimizeDeps: { exclude: ["bruin-engine"] },
   // The engine is linked from outside this folder.
@@ -167,6 +175,45 @@ Give a new game its own `AGENTS.md`, and a `CLAUDE.md` containing
 `@AGENTS.md` and `@../../game-engine/AGENTS.md`, so that this context loads
 while working on the game.
 
+## Where a game keeps its files
+
+Every game uses the same layout:
+
+```
+assets/
+  game/     what ships: models, textures, sounds, scenes the game loads
+  source/   originals that cannot be remade: bought or generated models, hand
+            edited .blend files, face captures, map data, audio masters
+src/ tools/ code, in Git
+build/      anything a script can remake; ignored, never backed up
+```
+
+**Everything in `assets/` is kept in S3 and nothing in it in Git.** Git holds
+`assets.lock.json`, which names the bucket and lists each file with a
+fingerprint of its contents, so every commit says which version of each asset it
+uses. A file is stored under its fingerprint: unchanged files are stored once,
+and a changed one never overwrites the old.
+
+A new game's `.gitignore` lists `assets/` and `build/`, and its folder holds:
+
+```json
+{ "bucket": "<the shared bucket>", "region": "us-east-1", "game": "my-game", "files": {} }
+```
+
+Take the bucket's name from another game's `assets.lock.json`. Then:
+
+```sh
+node ../../game-engine/scripts/assets.mjs install-hook  # once a clone: push on commit
+npm run assets:pull   # after cloning, or checking out another commit
+npm run assets:push   # upload what changed and update the lock; the hook does this
+node ../../game-engine/scripts/assets.mjs status        # what differs from the lock
+```
+
+This needs the AWS CLI, signed in. `push --prune` records deletions, and `pull
+--force` discards changes that were never pushed. Deploying should push first.
+Never put a large file in Git, and never ship `assets/source`. A hand edit turns
+a generated file into an original: move it to `assets/source/`.
+
 ## What the engine does not provide
 
 Plan to do these in the game, with browser APIs, or extend the engine:
@@ -177,10 +224,12 @@ Plan to do these in the game, with browser APIs, or extend the engine:
 - Environment maps, textured or colliding particles, and screen effects other
   than bloom and color grading.
 - Navigation over more than one level, or around moving obstacles.
+- A scene editor: scene files are written by hand, by a script, or saved from
+  code with `engine.exportScene`.
 - Changing a mesh's vertices or a texture's pixels after creation.
 - Physics joints, compound shapes and collision filtering. Bodies and
   characters cannot have a parent.
 - Shadows from more than the one sun. Only the 16 point lights nearest the
   camera are used.
 - Animation layers (one clip at a time, plus cross-fades), root motion and
-  morph targets.
+  clips that animate morph targets (set their weights from the game).

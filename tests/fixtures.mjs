@@ -35,12 +35,66 @@ function normalMapped(y) {
   })).glb();
 }
 
+/** What a target adds to each corner of the square, the same for all four. */
+const all = (x, y, z) => Array(4).fill([x, y, z]).flat();
+
+/**
+ * A small green square with morph targets that move it right and up. It starts
+ * as far up as the file's own weight puts it: not at all.
+ */
+function morphing() {
+  const builder = new GltfBuilder();
+  const material = builder.material({
+    pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 1] },
+    extensions: { KHR_materials_unlit: {} },
+  });
+  builder.json.extensionsUsed = ["KHR_materials_unlit"];
+  const mesh = builder.mesh(
+    [
+      builder.primitive({
+        ...QUAD,
+        positions: QUAD.positions.map((v) => v * 0.2),
+        targets: [{ positions: all(0.5, 0, 0) }, { positions: all(0, 0.6, 0) }],
+        material,
+      }),
+    ],
+    { names: ["right", "up"], weights: [0, 0] },
+  );
+  builder.node({ name: "Square", mesh });
+  return builder.glb();
+}
+
+/** A gray square with one target that turns its normals from +Z to +X. */
+function turning() {
+  const builder = new GltfBuilder();
+  const material = builder.material({
+    pbrMetallicRoughness: {
+      baseColorFactor: [0.5, 0.5, 0.5, 1],
+      metallicFactor: 0,
+      roughnessFactor: 1,
+    },
+  });
+  const mesh = builder.mesh(
+    [
+      builder.primitive({
+        ...QUAD,
+        normals: all(0, 0, 1),
+        targets: [{ positions: all(0, 0, 0), normals: all(1, 0, -1) }],
+        material,
+      }),
+    ],
+    { names: ["turn"] },
+  );
+  builder.node({ mesh });
+  return builder.glb();
+}
+
 /**
  * A small green square bound to one joint, with a clip that slides the joint
  * from x = -0.5 to x = 0.5. The mesh node is placed far away, which skinning
  * must ignore.
  */
-function skinned() {
+function skinned({ morph = false } = {}) {
   const builder = new GltfBuilder();
   const material = builder.material({
     pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 1] },
@@ -53,9 +107,10 @@ function skinned() {
       positions: QUAD.positions.map((v) => v * 0.2),
       joints: Array(16).fill(0),
       weights: Array(4).fill([1, 0, 0, 0]).flat(),
+      targets: morph ? [{ positions: all(0, 0.6, 0) }] : undefined,
       material,
     }),
-  ]);
+  ], { names: morph ? ["up"] : undefined });
   const joint = builder.node({ name: "Joint" });
   const skin = builder.skin([joint], [[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]);
   builder.node({ name: "Mesh", mesh, skin, translation: [100, 0, 0] });
@@ -97,6 +152,9 @@ export function fixtures() {
 
   return {
     "skinned.glb": skinned(),
+    "morph-skinned.glb": skinned({ morph: true }),
+    "morph.glb": morphing(),
+    "morph-normals.glb": turning(),
     "cutout.gltf": external.json,
     "cutout.bin": external.bin,
     "remote.gltf": quad(() => ({})).gltf("https://example.com/data.bin").json,

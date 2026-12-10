@@ -9,7 +9,7 @@
 
 use crate::animation::{Channel, Clip, Interpolation, Property};
 use crate::color::linear_to_srgb;
-use crate::geometry::{Aabb, Geometry};
+use crate::geometry::{Aabb, Geometry, MorphTarget, MAX_MORPH_TARGETS};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use gltf::accessor::{DataType, Dimensions};
 use gltf::json;
@@ -116,6 +116,8 @@ pub struct NodeDescription {
     pub primitives: Vec<PrimitiveDescription>,
     /// Index into [`Description::skins`].
     pub skin: Option<usize>,
+    /// Morph target weights that replace the mesh's own, or empty.
+    pub weights: Vec<f32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -205,6 +207,18 @@ fn parse(file: &[u8]) -> Result<(json::Root, Option<Vec<u8>>)> {
         match (&image.uri, &image.buffer_view, &image.mime_type) {
             (Some(_), None, _) | (None, Some(_), Some(_)) => {}
             _ => return Err(error("an image needs a uri, or a bufferView and mimeType")),
+        }
+    }
+    // Likewise the accessors of morph targets.
+    for primitive in root.meshes.iter().flat_map(|m| &m.primitives) {
+        for target in primitive.targets.iter().flatten() {
+            if [&target.positions, &target.normals, &target.tangents]
+                .into_iter()
+                .flatten()
+                .any(|accessor| accessor.value() >= root.accessors.len())
+            {
+                return Err(error("a morph target accessor index is out of range"));
+            }
         }
     }
     // The validator does not check animation targets at all. Channels it cannot
@@ -495,8 +509,70 @@ fn expand<T: Copy>(values: &[T], width: usize, indices: &[u32]) -> Result<Vec<T>
     Ok(out)
 }
 
+/// The names Blender and others give a mesh's morph targets, if any.
+fn target_names(mesh: &gltf::Mesh) -> Vec<String> {
+    #[derive(Default, serde::Deserialize)]
+    struct Extras {
+        #[serde(default, rename = "targetNames")]
+        names: Vec<String>,
+    }
+    mesh.extras()
+        .as_ref()
+        .and_then(|raw| serde_json::from_str::<Extras>(raw.get()).ok())
+        .unwrap_or_default()
+        .names
+}
+
+/// A primitive's morph targets, as read from the file.
+fn load_morphs(
+    buffers: &Buffers,
+    mesh: &gltf::Mesh,
+    primitive: &gltf::Primitive,
+    vertex_count: usize,
+) -> Result<Vec<MorphTarget>> {
+    let count = primitive.morph_targets().len();
+    if count > MAX_MORPH_TARGETS {
+        return Err(error("a mesh has too many morph targets"));
+    }
+    if count.saturating_mul(vertex_count) > MAX_ELEMENTS {
+        return Err(error("a mesh has too much morph target data"));
+    }
+    let names = target_names(mesh);
+    let vectors = |accessor: Option<gltf::Accessor>, what: &str| match accessor {
+        None => Ok(Vec::new()),
+        Some(a) if a.count() != vertex_count => {
+            Err(error(format!("{what} and POSITION counts differ")))
+        }
+        Some(a) => {
+            let values = read_floats(buffers, &a, &[Dimensions::Vec3], false, what)?;
+            Ok(values
+                .as_chunks()
+                .0
+                .iter()
+                .copied()
+                .map(Vec3::from_array)
+                .collect())
+        }
+    };
+    primitive
+        .morph_targets()
+        .enumerate()
+        .map(|(i, target)| {
+            let mut positions = vectors(target.positions(), "a morph target's POSITION")?;
+            // A target may change only the normals.
+            positions.resize(vertex_count, Vec3::ZERO);
+            Ok(MorphTarget {
+                name: names.get(i).cloned().unwrap_or_else(|| i.to_string()),
+                positions,
+                normals: vectors(target.normals(), "a morph target's NORMAL")?,
+            })
+        })
+        .collect()
+}
+
 fn load_primitive(
     buffers: &Buffers,
+    mesh: &gltf::Mesh,
     primitive: &gltf::Primitive,
     warnings: &mut BTreeSet<String>,
 ) -> Result<Option<Geometry>> {
@@ -575,6 +651,7 @@ fn load_primitive(
     }
 
     let mut positions = positions;
+    let mut morphs = load_morphs(buffers, mesh, primitive, vertex_count)?;
     if normals.is_empty() {
         if indices.len() > MAX_ELEMENTS {
             return Err(error("a mesh is too large"));
@@ -584,12 +661,14 @@ fn load_primitive(
         colors = expand(&colors, 4, &indices)?;
         joints = expand(&joints, 4, &indices)?;
         weights = expand(&weights, 4, &indices)?;
+        for target in &mut morphs {
+            target.positions = expand(&target.positions, 1, &indices)?;
+            // Face normals are computed for the mesh, and are not morphed.
+            target.normals = Vec::new();
+        }
         indices = (0..indices.len() as u32).collect();
         // Computed per face, since no vertex is shared any more.
         normals = Vec::new();
-    }
-    if primitive.morph_targets().next().is_some() {
-        warnings.insert("morph targets are not supported".into());
     }
     let invalid = |e: crate::geometry::GeometryError| error(e.to_string());
     let mut geometry =
@@ -601,6 +680,10 @@ fn load_primitive(
                 weights.as_chunks().0.to_vec(),
             )
             .map_err(invalid)?;
+    }
+    if !morphs.is_empty() {
+        let defaults = mesh.weights().unwrap_or_default().to_vec();
+        geometry = geometry.with_morphs(morphs, defaults).map_err(invalid)?;
     }
     Ok(Some(geometry))
 }
@@ -930,9 +1013,10 @@ pub fn load(file: &[u8], external: &[Vec<u8>]) -> Result<Model> {
                 let index = match loaded_primitives.get(&key) {
                     Some(&index) => index,
                     None => {
-                        let geometry = load_primitive(&buffers, &primitive, &mut warnings)?;
+                        let geometry = load_primitive(&buffers, &mesh, &primitive, &mut warnings)?;
                         let index = geometry.map(|g| {
-                            total_elements += g.positions.len() + g.indices.len();
+                            total_elements +=
+                                g.positions.len() * (1 + g.morphs.len()) + g.indices.len();
                             meshes.push(g);
                             meshes.len() - 1
                         });
@@ -957,6 +1041,10 @@ pub fn load(file: &[u8], external: &[Vec<u8>]) -> Result<Model> {
             }
         }
 
+        let weights = node.weights().unwrap_or_default().to_vec();
+        if !weights.iter().all(|w| w.is_finite()) {
+            return Err(error("a morph weight is not finite"));
+        }
         let this = nodes.len();
         match parent {
             Some(parent) => nodes[parent].children.push(this),
@@ -970,6 +1058,7 @@ pub fn load(file: &[u8], external: &[Vec<u8>]) -> Result<Model> {
             children: Vec::new(),
             primitives,
             skin: None,
+            weights,
         });
         node_indices.insert(node.index(), this);
         worlds.push(world);

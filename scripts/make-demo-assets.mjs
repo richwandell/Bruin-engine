@@ -103,6 +103,7 @@ function boxData() {
   const mesh = builder.mesh([builder.primitive({ ...boxData(), material })]);
   builder.node({ name: "Crate", mesh });
   await save("orb-collector", "crate.glb", builder.glb());
+  await save("courtyard", "crate.glb", builder.glb());
 }
 
 // ----- tree: flat shaded, vertex colored, with a node hierarchy ------------
@@ -163,9 +164,47 @@ function frustum(y0, y1, bottom, top, segments, twist = 0) {
   );
   builder.node({ name: "Tree", children: [trunkNode, foliageNode] });
   await save("orb-collector", "tree.glb", builder.glb());
+  await save("courtyard", "tree.glb", builder.glb());
 }
 
 await save("character-animation", "robot.glb", robot());
+await save("courtyard", "robot.glb", robot());
+
+// ----- the courtyard's paving: flagstones with sunken joints ----------------
+
+{
+  const size = 256;
+  const stones = 4; // along each side of the repeating tile
+  const cell = size / stones;
+  /** Which stone a pixel is on, and how far it is from that stone's edge. */
+  const stone = (x, y) => {
+    const row = Math.floor((((y % size) + size) % size) / cell);
+    const shifted = (((x + (row % 2) * (cell / 2)) % size) + size) % size;
+    const column = Math.floor(shifted / cell);
+    const u = shifted - column * cell;
+    const v = (((y % cell) + cell) % cell);
+    return { row, column, edge: Math.min(u, v, cell - 1 - u, cell - 1 - v) };
+  };
+  const depth = (x, y) => Math.min(stone(x, y).edge, 4);
+  const paving = png(size, size, (x, y) => {
+    const { row, column, edge } = stone(x, y);
+    const tone = 150 + noise(row + 3, column + 7) * 42 + noise(x, y) * 14;
+    const shade = edge < 2 ? 0.55 : 1;
+    return [tone * 1.04 * shade, tone * 0.98 * shade, tone * 0.9 * shade, 255].map((v, i) =>
+      i === 3 ? v : Math.min(255, v),
+    );
+  });
+  const bumps = png(size, size, (x, y) => {
+    const nx = -(depth(x + 1, y) - depth(x - 1, y)) * 0.3;
+    const ny = -(depth(x, y - 1) - depth(x, y + 1)) * 0.3;
+    const length = Math.hypot(nx, ny, 1);
+    return [nx, ny, 1].map((v) => Math.round((v / length) * 127.5 + 127.5)).concat(255);
+  });
+  const folder = new URL("../examples/courtyard/public/textures/", import.meta.url);
+  await mkdir(folder, { recursive: true });
+  await writeFile(new URL("paving.png", folder), paving);
+  await writeFile(new URL("paving-normal.png", folder), bumps);
+}
 
 
 console.log("Wrote each demo's models to its public/models folder");

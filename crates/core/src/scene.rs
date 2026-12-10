@@ -5,16 +5,19 @@ use crate::animation::{Animator, Clip};
 use crate::arena::Arena;
 use crate::camera::{look_rotation, Camera, Follow};
 use crate::environment::{Environment, PointLight};
-use crate::geometry::Geometry;
+use crate::face::{FaceCapture, HeadOverride, Performance};
+use crate::geometry::{Aabb, Geometry};
 use crate::ik::{Constraint, Override};
 use crate::instance::ModelAsset;
 use crate::material::Material;
 use crate::navigation::NavGrid;
 use crate::particles::ParticleSystem;
 use crate::physics::Physics;
+use crate::scene_file::SceneAsset;
 use crate::skin::{Skin, SkinBinding};
 use glam::{Mat4, Quat, Vec3};
 use std::fmt;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneError {
@@ -28,6 +31,9 @@ pub enum SceneError {
     NoSuchClip(u32),
     NoSuchAnimator(u32),
     NoSuchConstraint(u32),
+    NoSuchCapture(u32),
+    NoSuchPerformance(u32),
+    NoShapes(u32),
     JointCount,
     ShortChain(u32),
     ParentCycle,
@@ -57,6 +63,14 @@ impl fmt::Display for SceneError {
                     "IK constraint {id} does not exist (was its bone destroyed?)"
                 )
             }
+            Self::NoSuchCapture(id) => {
+                write!(f, "face capture {id} does not exist (was it destroyed?)")
+            }
+            Self::NoSuchPerformance(id) => write!(f, "face performance {id} is over"),
+            Self::NoShapes(id) => write!(
+                f,
+                "entity {id} has no morph targets to perform with, and nothing to turn"
+            ),
             Self::JointCount => write!(f, "a skin needs exactly one entity per joint"),
             Self::ShortChain(id) => write!(
                 f,
@@ -109,6 +123,8 @@ pub struct Entity {
     pub cast_shadow: bool,
     pub light: Option<PointLight>,
     pub(crate) skin: Option<SkinBinding>,
+    /// The weight of each of its mesh's morph targets.
+    pub(crate) morph: Vec<f32>,
     /// For finding it again. Need not be unique.
     pub name: String,
     /// Whether a copy of a model hangs from it.
@@ -131,6 +147,7 @@ impl Default for Entity {
             cast_shadow: true,
             light: None,
             skin: None,
+            morph: Vec::new(),
             name: String::new(),
             model_root: false,
             serial: 0,
@@ -141,6 +158,11 @@ impl Default for Entity {
 }
 
 impl Entity {
+    /// Counts up as entities are spawned.
+    pub(crate) fn serial(&self) -> u64 {
+        self.serial
+    }
+
     pub fn parent(&self) -> Option<u32> {
         self.parent
     }
@@ -174,12 +196,18 @@ pub struct Scene {
     pub navigations: Arena<NavGrid>,
     pub particles: Arena<ParticleSystem>,
     pub models: Arena<ModelAsset>,
+    pub scenes: Arena<SceneAsset>,
     pub follows: Arena<Follow>,
+    /// Loaded face captures, which performances share.
+    pub captures: Arena<Rc<FaceCapture>>,
+    pub performances: Arena<Performance>,
     spawned: u64,
     /// Seconds simulated, which drives wind and waves.
     pub time: f64,
     /// Bone rotations that IK changed in the last solve.
     pub(crate) ik_overrides: Vec<Override>,
+    /// Heads that performances turned in the last step.
+    pub(crate) face_overrides: Vec<HeadOverride>,
     pub default_material: Material,
     pub camera: Camera,
     pub environment: Environment,
@@ -274,8 +302,17 @@ impl Scene {
         Ok(removed)
     }
 
-    /// Removes animators and constraints whose entities are gone.
+    /// Removes animators, constraints and performances whose entities are gone.
     fn drop_orphans(&mut self) {
+        for id in self.performances.handles() {
+            if self
+                .performances
+                .get(id)
+                .is_some_and(|p| !self.entities.contains(p.entity))
+            {
+                self.performances.remove(id);
+            }
+        }
         for id in self.animators.handles() {
             if self
                 .animators
@@ -332,13 +369,23 @@ impl Scene {
         Ok(())
     }
 
+    /// Also sets its morph weights to the ones the mesh starts with, unless the
+    /// mesh does not change.
     pub fn set_mesh(&mut self, id: u32, mesh: Option<u32>) -> Result<(), SceneError> {
-        if let Some(mesh) = mesh {
-            if !self.meshes.contains(mesh) {
-                return Err(SceneError::NoSuchMesh(mesh));
-            }
+        let defaults = match mesh {
+            Some(mesh) => self
+                .meshes
+                .get(mesh)
+                .ok_or(SceneError::NoSuchMesh(mesh))?
+                .morph_defaults
+                .clone(),
+            None => Vec::new(),
+        };
+        let entity = self.entity_mut(id)?;
+        if entity.mesh != mesh {
+            entity.mesh = mesh;
+            entity.morph = defaults;
         }
-        self.entity_mut(id)?.mesh = mesh;
         Ok(())
     }
 
@@ -361,6 +408,7 @@ impl Scene {
         for (_, entity) in self.entities.iter_mut() {
             if entity.mesh == Some(mesh) {
                 entity.mesh = None;
+                entity.morph.clear();
             }
         }
         Ok(())
@@ -422,6 +470,28 @@ impl Scene {
     /// Recomputes cached world matrices and visibility. `alpha` in `0..=1`
     /// blends bodies and characters between their last two simulation steps;
     /// pass 1 for the exact current state.
+    /// The world space box around everything an entity and its descendants
+    /// draw, in their current shapes, hidden ones included. `None` if they draw
+    /// nothing. Call [`Scene::update_world_transforms`] first.
+    pub fn bounds(&self, id: u32) -> Result<Option<Aabb>, SceneError> {
+        self.entity(id)?;
+        let mut pending = vec![id];
+        let mut found: Option<Aabb> = None;
+        while let Some(at) = pending.pop() {
+            let entity = self.entity(at)?;
+            pending.extend_from_slice(entity.children());
+            let Some(mesh) = entity.mesh.and_then(|m| self.meshes.get(m)) else {
+                continue;
+            };
+            let placed = match self.joint_matrices(entity) {
+                Some(palette) => mesh.skinned_bounds(&palette),
+                None => mesh.morphed_bounds(&entity.morph).transformed(entity.world),
+            };
+            found = Some(found.map_or(placed, |b| b.union(placed)));
+        }
+        Ok(found)
+    }
+
     pub fn update_world_transforms(&mut self, alpha: f32) {
         let mut stack: Vec<(u32, Mat4, bool)> = self
             .entities

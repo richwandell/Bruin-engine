@@ -1,0 +1,339 @@
+{
+  "format": "bruin-scene",
+  "version": 1,
+  "name": "Courtyard",
+  "environment": {
+    "background": "#1d2338",
+    "sky": {"top": "#2b3f78", "horizon": "#f2a874", "clouds": 0.45},
+    "sun": {
+      "direction": [-0.62, -0.5, -0.42],
+      "color": "#ffd2a1",
+      "intensity": 1.75,
+      "shadows": true,
+      "shadowExtent": 22
+    },
+    "ambient": {"sky": "#8d9fe0", "ground": "#5a4436", "intensity": 0.55},
+    "fog": {"near": 26, "far": 85},
+    "wind": {"direction": [0.7, 0.4], "strength": 0.6}
+  },
+  "postProcessing": {
+    "bloom": {"strength": 0.55, "threshold": 1.1},
+    "saturation": 1.08,
+    "contrast": 1.04,
+    "vignette": 0.22
+  },
+  "camera": {"position": [10.5, 6.8, 13.5], "target": [0, 1.1, 0], "fov": 48, "near": 0.1, "far": 300},
+  "textures": {
+    "paving": {"src": "../textures/paving.png"},
+    "paving-normal": {"src": "../textures/paving-normal.png"}
+  },
+  "materials": {
+    "paving": {
+      "texture": "paving",
+      "normalTexture": "paving-normal",
+      "textureRepeat": [9, 9],
+      "roughness": 0.92
+    },
+    "stone": {"color": "#a79c8d", "roughness": 0.85},
+    "brass": {"color": "#c9984a", "metallic": 0.55, "roughness": 0.38},
+    "iron": {"color": "#2b2f36", "metallic": 0.35, "roughness": 0.55},
+    "water": {"color": "#3f9fc4", "opacity": 0.72, "roughness": 0.12},
+    "glow": {"color": "#bdeeff", "emissive": "#59cdf5", "emissiveIntensity": 2.6},
+    "lamplight": {"color": "#ffe1b5", "emissive": "#ffab4a", "emissiveIntensity": 3.2}
+  },
+  "meshes": {
+    "ground": {"type": "plane", "width": 30, "depth": 30},
+    "wall": {"type": "box", "width": 24, "height": 1.2, "depth": 0.5},
+    "column": {"type": "box", "width": 0.9, "height": 2.4, "depth": 0.9},
+    "cap": {"type": "sphere", "radius": 0.32},
+    "basin": {"type": "cylinder", "radiusTop": 1.9, "radiusBottom": 2.1, "height": 0.5, "segments": 48},
+    "rim": {"type": "torus", "radius": 1.9, "tube": 0.14, "segments": 64},
+    "water": {
+      "type": "cylinder",
+      "radiusTop": 1.78,
+      "radiusBottom": 1.78,
+      "height": 0.08,
+      "segments": 48
+    },
+    "stem": {"type": "cylinder", "radiusTop": 0.16, "radiusBottom": 0.34, "height": 1.5},
+    "orb": {"type": "sphere", "radius": 0.34},
+    "pole": {"type": "cylinder", "radiusTop": 0.07, "radiusBottom": 0.11, "height": 2.8, "segments": 12},
+    "bulb": {"type": "sphere", "radius": 0.2}
+  },
+  "models": {"crate": "../models/crate.glb", "robot": "../models/robot.glb", "tree": "../models/tree.glb"},
+  "entities": [
+    {"name": "Ground", "mesh": "ground", "material": "paving", "collider": "ground"},
+    {
+      "name": "Floor slab",
+      "position": [0, -0.5, 0],
+      "body": {"type": "static", "shape": {"type": "box", "size": [30, 1, 30]}}
+    },
+    {
+      "name": "Walls",
+      "children": [
+        {
+          "name": "North wall",
+          "mesh": "wall",
+          "material": "stone",
+          "position": [0, 0.6, -12],
+          "degrees": [0, 0, 0],
+          "collider": "wall"
+        },
+        {
+          "name": "West wall",
+          "mesh": "wall",
+          "material": "stone",
+          "position": [-12, 0.6, 0],
+          "degrees": [0, 90, 0],
+          "collider": "wall"
+        },
+        {
+          "name": "East wall",
+          "mesh": "wall",
+          "material": "stone",
+          "position": [12, 0.6, 0],
+          "degrees": [0, 90, 0],
+          "collider": "wall"
+        },
+        {
+          "name": "Corner post 1",
+          "position": [-12, 0, -12],
+          "children": [
+            {"name": "Column", "mesh": "column", "material": "stone", "position": [0, 1.2, 0]},
+            {"name": "Cap", "mesh": "cap", "material": "brass", "position": [0, 2.55, 0]}
+          ]
+        },
+        {
+          "name": "Corner post 2",
+          "position": [12, 0, -12],
+          "children": [
+            {"name": "Column", "mesh": "column", "material": "stone", "position": [0, 1.2, 0]},
+            {"name": "Cap", "mesh": "cap", "material": "brass", "position": [0, 2.55, 0]}
+          ]
+        },
+        {
+          "name": "Corner post 3",
+          "position": [-12, 0, 12],
+          "children": [
+            {"name": "Column", "mesh": "column", "material": "stone", "position": [0, 1.2, 0]},
+            {"name": "Cap", "mesh": "cap", "material": "brass", "position": [0, 2.55, 0]}
+          ]
+        },
+        {
+          "name": "Corner post 4",
+          "position": [12, 0, 12],
+          "children": [
+            {"name": "Column", "mesh": "column", "material": "stone", "position": [0, 1.2, 0]},
+            {"name": "Cap", "mesh": "cap", "material": "brass", "position": [0, 2.55, 0]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Fountain",
+      "children": [
+        {"name": "Basin", "mesh": "basin", "material": "stone", "position": [0, 0.25, 0]},
+        {"name": "Rim", "mesh": "rim", "material": "brass", "position": [0, 0.5, 0]},
+        {
+          "name": "Water",
+          "mesh": "water",
+          "material": "water",
+          "position": [0, 0.47, 0],
+          "castShadow": false
+        },
+        {"name": "Stem", "mesh": "stem", "material": "stone", "position": [0, 1.0, 0]},
+        {
+          "name": "Orb",
+          "mesh": "orb",
+          "material": "glow",
+          "position": [0, 2.05, 0],
+          "castShadow": false,
+          "light": {"color": "#7fd9ff", "intensity": 9, "range": 9}
+        }
+      ]
+    },
+    {
+      "name": "Lamps",
+      "children": [
+        {
+          "name": "Lamp 1",
+          "position": [-6, 0, -6],
+          "children": [
+            {"name": "Pole", "mesh": "pole", "material": "iron", "position": [0, 1.4, 0]},
+            {
+              "name": "Bulb",
+              "mesh": "bulb",
+              "material": "lamplight",
+              "position": [0, 2.95, 0],
+              "castShadow": false,
+              "light": {"color": "#ffb45e", "intensity": 7, "range": 8}
+            }
+          ]
+        },
+        {
+          "name": "Lamp 2",
+          "position": [6, 0, -6],
+          "children": [
+            {"name": "Pole", "mesh": "pole", "material": "iron", "position": [0, 1.4, 0]},
+            {
+              "name": "Bulb",
+              "mesh": "bulb",
+              "material": "lamplight",
+              "position": [0, 2.95, 0],
+              "castShadow": false,
+              "light": {"color": "#ffb45e", "intensity": 7, "range": 8}
+            }
+          ]
+        },
+        {
+          "name": "Lamp 3",
+          "position": [-6, 0, 6],
+          "children": [
+            {"name": "Pole", "mesh": "pole", "material": "iron", "position": [0, 1.4, 0]},
+            {
+              "name": "Bulb",
+              "mesh": "bulb",
+              "material": "lamplight",
+              "position": [0, 2.95, 0],
+              "castShadow": false,
+              "light": {"color": "#ffb45e", "intensity": 7, "range": 8}
+            }
+          ]
+        },
+        {
+          "name": "Lamp 4",
+          "position": [6, 0, 6],
+          "children": [
+            {"name": "Pole", "mesh": "pole", "material": "iron", "position": [0, 1.4, 0]},
+            {
+              "name": "Bulb",
+              "mesh": "bulb",
+              "material": "lamplight",
+              "position": [0, 2.95, 0],
+              "castShadow": false,
+              "light": {"color": "#ffb45e", "intensity": 7, "range": 8}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Trees",
+      "children": [
+        {
+          "name": "Tree 1",
+          "model": "tree",
+          "position": [-9, 0, -9],
+          "degrees": [0, 0, 0],
+          "scale": 1.35
+        },
+        {
+          "name": "Tree 2",
+          "model": "tree",
+          "position": [-3.5, 0, -10],
+          "degrees": [0, 47, 0],
+          "scale": 1.0
+        },
+        {
+          "name": "Tree 3",
+          "model": "tree",
+          "position": [3.5, 0, -10.2],
+          "degrees": [0, 94, 0],
+          "scale": 1.15
+        },
+        {
+          "name": "Tree 4",
+          "model": "tree",
+          "position": [9, 0, -9],
+          "degrees": [0, 141, 0],
+          "scale": 1.4
+        },
+        {
+          "name": "Tree 5",
+          "model": "tree",
+          "position": [-10, 0, -3],
+          "degrees": [0, 188, 0],
+          "scale": 1.05
+        },
+        {
+          "name": "Tree 6",
+          "model": "tree",
+          "position": [10, 0, -2.5],
+          "degrees": [0, 235, 0],
+          "scale": 1.2
+        },
+        {
+          "name": "Tree 7",
+          "model": "tree",
+          "position": [-10, 0, 5],
+          "degrees": [0, 282, 0],
+          "scale": 1.25
+        },
+        {
+          "name": "Tree 8",
+          "model": "tree",
+          "position": [10, 0, 5.5],
+          "degrees": [0, 329, 0],
+          "scale": 0.95
+        }
+      ]
+    },
+    {
+      "name": "Robot",
+      "model": "robot",
+      "position": [2.9, 0, 3.3],
+      "degrees": [0, -28, 0],
+      "scale": 1.25,
+      "animation": {"clip": "Wave"}
+    },
+    {
+      "name": "Robot at the gate",
+      "model": "robot",
+      "position": [-7.5, 0, 2],
+      "degrees": [0, 80, 0],
+      "animation": {"clip": "Idle"}
+    },
+    {
+      "name": "Crate 1",
+      "position": [-4.6, 0.5, 2.6],
+      "degrees": [0, 8, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    },
+    {
+      "name": "Crate 2",
+      "position": [-3.5, 0.5, 2.8],
+      "degrees": [0, -6, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    },
+    {
+      "name": "Crate 3",
+      "position": [-4.1, 1.52, 2.65],
+      "degrees": [0, 21, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    },
+    {
+      "name": "Crate 4",
+      "position": [-5.0, 0.5, 4.0],
+      "degrees": [0, 40, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    },
+    {
+      "name": "Crate 5",
+      "position": [4.8, 0.5, -3.2],
+      "degrees": [0, -18, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    },
+    {
+      "name": "Crate 6",
+      "position": [4.9, 1.52, -3.1],
+      "degrees": [0, 4, 0],
+      "body": {"shape": {"type": "box", "size": [1, 1, 1]}, "mass": 1.5, "friction": 0.7},
+      "children": [{"name": "Model", "model": "crate"}]
+    }
+  ]
+}
