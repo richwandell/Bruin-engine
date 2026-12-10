@@ -6,12 +6,12 @@ drawing done by [../render](../render/AGENTS.md). macOS only so far.
 
 ```sh
 npm run native:orbs                                   # bundle Orb Collector and run it
-node scripts/build-native.mjs <game folder>           # any game
+npm run native                                       # in a game: build and run it
 npm run test:native
 ```
 
 The game and the SDK are the same ones the browser runs.
-`scripts/build-native.mjs` bundles `src/main.ts` into
+The `bruin-native` command (`../../sdk/bin/native.mjs`) bundles `src/main.ts` into
 `<game>/build/native/game.js` with the SDK's wasm module swapped for
 `bruin:wasm`, then starts the app with the folder the game's Vite configuration
 ships.

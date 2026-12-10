@@ -16,8 +16,7 @@ if (process.platform !== "darwin") {
 const output = join(root, "tests", "output");
 mkdirSync(output, { recursive: true });
 const game = join(root, "examples", "orb-collector");
-run(process.execPath, ["scripts/build-native.mjs", game, "--no-run"]);
-run("cargo", ["build", "--release", "-p", "bruin-native"]);
+run(process.execPath, ["sdk/bin/native.mjs", "build", game]);
 
 const app = join(root, process.env.CARGO_TARGET_DIR || "target", "release", "bruin-native");
 const assets = join(game, "public");

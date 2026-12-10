@@ -25,7 +25,8 @@
     }
   },
   "bin": {
-    "bruin-assets": "./bin/assets.mjs"
+    "bruin-assets": "./bin/assets.mjs",
+    "bruin-native": "./bin/native.mjs"
   },
   "files": [
     "bin",

@@ -58,7 +58,10 @@ from here, so the engine is `../../game-engine` from a game. A game consumes the
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
+    "build": "npm run build:web",
+    "build:web": "tsc -p tsconfig.json && vite build",
+    "build:native": "tsc -p tsconfig.json && bruin-native build",
+    "native": "bruin-native run",
     "preview": "vite preview",
     "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk",
     "assets:status": "bruin-assets status",
@@ -182,6 +185,12 @@ Then `npm install`, `npm run engine:build` and `npm run dev`.
 Give a new game its own `AGENTS.md`, and a `CLAUDE.md` containing
 `@AGENTS.md` and `@../../game-engine/AGENTS.md`, so that this context loads
 while working on the game.
+
+`build:web` makes the site in `dist/`. `build:native` makes
+`build/native/game.js` and compiles the app that runs it; `native` does both and
+opens the game. The native app runs on macOS so far, and has no HTML or HTML
+canvas: draw menus and HUDs with `engine.ui` and textures with
+`engine.createPainting`. Ignore `build/` in Git.
 
 ## Where a game keeps its files
 
