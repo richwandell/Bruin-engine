@@ -26,13 +26,16 @@
   },
   "bin": {
     "bruin-assets": "./bin/assets.mjs",
-    "bruin-native": "./bin/native.mjs"
+    "bruin-native": "./bin/native.mjs",
+    "bruin-new": "./bin/new.mjs"
   },
   "files": [
     "bin",
     "dist",
     "fonts",
+    "templates",
     "wasm",
+    "AGENTS.md",
     "SCENES.md",
     "FACE.md",
     "UI.md"

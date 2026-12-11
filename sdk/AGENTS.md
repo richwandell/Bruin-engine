@@ -36,6 +36,7 @@ only a browser can. Do not add logic here.
 | `src/buttons.ts` | Pressed and released bookkeeping for both |
 | `src/math.ts` | `Vec2`, `Vec3`, `Quat`, `ColorInput`, `vec3`, headings, seeded random; also `bruin-engine/math` |
 | `bin/native.mjs` | The `bruin-native` command games use to build and run natively: see [../crates/native/AGENTS.md](../crates/native/AGENTS.md) |
+| `bin/new.mjs`, `templates/game/` | The `bruin-new` command and the files of a new game. `__SLUG__`, `__TITLE__` and `__ENGINE__` are filled in; `gitignore` is renamed because npm drops a packaged `.gitignore` |
 | `bin/assets.mjs` | The `bruin-assets` command games use for their `assets/` folder: see [../AGENTS.md](../AGENTS.md). Plain Node, shipped as it is |
 | `dist/`, `wasm/` | Generated (`npm run build:sdk`, `build:wasm`). Do not edit |
 

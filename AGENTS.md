@@ -46,147 +46,29 @@ Tested with Rust 1.100 and Node 24. Emscripten takes about 1.6 GB.
 
 ## Starting a new game
 
-Games live in their own folder beside the engine, at `../games/<name>` as seen
-from here, so the engine is `../../game-engine` from a game. A game consumes the
-**built** SDK: after changing the engine, run `build:wasm` and `build:sdk`.
-
-`package.json`:
-
-```json
-{
-  "name": "my-game",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "npm run build:web",
-    "build:web": "tsc -p tsconfig.json && vite build",
-    "build:native": "tsc -p tsconfig.json && bruin-native build",
-    "native": "bruin-native run",
-    "package": "tsc -p tsconfig.json && bruin-native package",
-    "preview": "vite preview",
-    "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk",
-    "assets:status": "bruin-assets status",
-    "assets:push": "bruin-assets push",
-    "assets:pull": "bruin-assets pull",
-    "assets:hook": "bruin-assets install-hook"
-  },
-  "dependencies": { "bruin-engine": "file:../../game-engine/sdk" },
-  "devDependencies": { "typescript": "^7.0.2", "vite": "^8.4.0" }
-}
+```sh
+npx --package bruin-engine bruin-new my-game
+cd my-game && npm install && npm run dev
 ```
 
-`vite.config.js` (both settings are needed to load the `.wasm` file):
+`bruin-new` (`sdk/bin/new.mjs`) makes the folder from `sdk/templates/game/`: the
+`package.json`, Vite and TypeScript settings, `index.html`, a small playable
+`src/main.ts`, a `.gitignore`, an `assets.lock.json`, the `assets/game` and
+`assets/source` folders, and the game's own `AGENTS.md` and `CLAUDE.md` (which
+load the engine's guides from `node_modules/bruin-engine`). The template is the
+only copy of this boilerplate: change a new game's starting files there, not
+here. `tests/new.test.mjs` makes a game and builds it.
 
-```js
-import { realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
-
-const here = fileURLToPath(new URL(".", import.meta.url));
-const engine = realpathSync(fileURLToPath(new URL("../../game-engine/sdk", import.meta.url)));
-
-export default defineConfig({
-  base: "./",
-  // What ships. The rest of assets/ is what it is made from.
-  publicDir: "assets/game",
-  // Pre-bundling would break the SDK's relative URL to its .wasm file.
-  optimizeDeps: { exclude: ["bruin-engine"] },
-  // The engine is linked from outside this folder.
-  server: { fs: { allow: [here, engine] } },
-});
-```
-
-`tsconfig.json`:
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM"],
-    "types": [],
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noEmit": true
-  },
-  "include": ["src"]
-}
-```
-
-`index.html` (the canvas must get its size from CSS):
-
-```html
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My Game</title>
-    <link rel="icon" href="data:," />
-    <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; }
-      canvas { display: block; width: 100%; height: 100%; outline: none; }
-      #hud { position: fixed; top: 12px; left: 12px; color: #fff; pointer-events: none; }
-    </style>
-  </head>
-  <body>
-    <canvas id="game" tabindex="0"></canvas>
-    <div id="hud"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
-</html>
-```
-
-`src/main.ts`:
-
-```ts
-import { Engine } from "bruin-engine";
-
-const engine = await Engine.create(document.querySelector<HTMLCanvasElement>("#game")!);
-
-engine.environment.setSky({}).setFog({ near: 40, far: 120 });
-
-engine.spawn({
-  mesh: engine.createPlane({ width: 40, depth: 40 }),
-  material: engine.createMaterial({ color: "#6a9a4c", roughness: 0.9 }),
-});
-// The plane has no thickness, so physics gets a slab just beneath it.
-engine.spawn({
-  position: [0, -0.5, 0],
-  body: { type: "static", shape: { type: "box", size: [40, 1, 40] } },
-});
-
-const player = engine.spawn({ position: [0, 1, 0] }); // position is at the feet
-engine.spawn({
-  parent: player,
-  mesh: engine.createBox({ width: 0.7, height: 1.4, depth: 0.7 }),
-  position: [0, 0.7, 0],
-});
-const body = engine.createCharacter(player, { radius: 0.35, height: 1.4 });
-
-engine.camera.position = [0, 6, 12];
-
-engine.run(() => {
-  const { input } = engine;
-  const [, vy] = body.velocity;
-  const jump = body.grounded && input.wasPressed("Space");
-  body.velocity = [
-    input.axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]) * 5,
-    jump ? 7 : vy,
-    input.axis(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]) * 5,
-  ];
-  engine.camera.lookAt(player.position);
-});
-```
-
-Then `npm install`, `npm run engine:build` and `npm run dev`.
-
-Give a new game its own `AGENTS.md`, and a `CLAUDE.md` containing
-`@AGENTS.md` and `@../../game-engine/AGENTS.md`, so that this context loads
-while working on the game.
+A game in this repository's family lives in its own folder beside the engine, at
+`../games/<name>`, and consumes the **built** SDK: after changing the engine,
+run `build:wasm` and `build:sdk`. Make it with `node sdk/bin/new.mjs
+../games/<name>`, then in its `package.json` replace the `bruin-engine`
+dependency with `"file:../../game-engine/sdk"`, add the script `"engine:build":
+"npm --prefix ../../game-engine run build:wasm && npm --prefix
+../../game-engine run build:sdk"`, point its `CLAUDE.md` at
+`@../../game-engine/AGENTS.md`, and allow the engine's folder in `vite.config.js`
+(`server: { fs: { allow: [here, engine] } }`, with `engine` the real path of
+`../../game-engine/sdk`).
 
 `build:web` makes the site in `dist/`. `build:native` makes
 `build/native/game.js` and compiles the app that runs it; `native` does both and

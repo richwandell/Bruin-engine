@@ -37,7 +37,7 @@ async function readLock() {
   });
   const lock = JSON.parse(text);
   if (!lock.bucket || !/^[\w-]+$/.test(lock.game ?? "")) {
-    throw new Refused(`${LOCK} needs a "bucket" and a "game" name`);
+    throw new Refused(`${LOCK} needs a "bucket" (an S3 bucket's name, or file:/some/folder to try it here) and a "game" name`);
   }
   lock.files ??= {};
   // The file comes from a repository, so it may not name anything outside.

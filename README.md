@@ -21,6 +21,17 @@ npm run setup   # once: wasm target, Emscripten, wasm-bindgen and bgfx (into ./.
 npm run dev     # builds the engine and serves Orb Collector
 ```
 
+## Starting a game
+
+```sh
+npx --package bruin-engine bruin-new my-game
+cd my-game && npm install && npm run dev
+```
+
+This makes the folder layout every Bruin game uses, with a small playable
+scene to start from and a guide (`AGENTS.md`) for whoever works on it, you or an
+AI assistant.
+
 ## Demos
 
 Each demo is a self-contained project in its own folder under `examples`.
@@ -41,6 +52,9 @@ npm run dev:studio   # builds the engine and serves the studio
 ```
 
 No game at hand? **Try the sample scene** on the welcome screen.
+
+It also runs as a desktop app, which reads project folders from disk itself
+and so works without Chrome's folder picker: `npm run dev:studio:app`.
 
 - **Scenes:** open a `*.scene.json` file to walk around the level, pick entities
   in the view or the hierarchy, and read their transforms, meshes, materials,

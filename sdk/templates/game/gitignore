@@ -1,0 +1,23 @@
+# npm packages
+node_modules/
+
+# Build output and TypeScript caches
+dist/
+*.tsbuildinfo
+
+# Everything in assets/ is kept in S3; assets.lock.json records which versions.
+assets/
+
+# Whatever a script can remake
+build/
+
+# Logs and local environment files
+*.log
+.env
+.env.*
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
