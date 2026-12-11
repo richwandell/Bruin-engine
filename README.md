@@ -6,7 +6,9 @@
 # Bruin
 
 Bruin is a small 3D game engine written in Rust, compiled to WebAssembly,
-rendering with [bgfx](https://github.com/bkaradzic/bgfx) on WebGL2. Games are written in TypeScript.
+rendering with [bgfx](https://github.com/bkaradzic/bgfx) on WebGL2. Games are written in TypeScript,
+and run in a browser or, on a Mac, as a native app with no browser at all (see
+[Running natively](#running-natively)).
 
 ## Quick start
 
@@ -446,6 +448,74 @@ Flat shape questions for laying out levels, such as `insidePolygon` and
 helpers in `bruin-engine/math`. Neither needs an engine, so they also work in
 Node after `await loadBruin()`.
 
+## Painting
+
+`createPainting` is the 2D canvas calls (paths, gradients, shadows, text),
+painted by the engine instead of the browser, so a texture comes out the same
+in a browser and in a native app. It has no HTML canvas to depend on.
+
+```ts
+const sign = engine.createPainting(256, 128);
+sign.fillStyle = "rgba(25, 19, 38, 0.9)";
+sign.fillRect(0, 0, 256, 128);
+sign.font = await engine.ui.loadFont("bold"); // or a .ttf file
+sign.fontSize = 32;
+sign.fillStyle = "rgb(255, 255, 255)";
+sign.fillText("Bruin Falls", 24, 76);
+const texture = engine.createTexture(sign, { wrap: "clamp" });
+sign.destroy(); // the texture keeps the pixels
+```
+
+It differs from a canvas in a few ways: no CSS color names or font strings, one
+line of text at a time, and no curves besides `arc`. See
+[sdk/AGENTS.md](sdk/AGENTS.md).
+
+## Running natively
+
+The same TypeScript game can run without a browser. `crates/native` is an app
+that runs the game's code in [QuickJS](https://bellard.org/quickjs/), in a
+window, with the same bgfx renderer, and with sound, saving and gamepads. It
+has no HTML or canvas, so a native game draws menus and HUDs with `engine.ui`
+and textures with `createPainting`. macOS only so far (Apple silicon).
+
+A game gets the `bruin-native` command from the `bruin-engine` package:
+
+```json
+"scripts": {
+  "build:native": "tsc -p tsconfig.json && bruin-native build",
+  "native": "bruin-native run",
+  "package": "tsc -p tsconfig.json && bruin-native package"
+}
+```
+
+`build` bundles the game into `build/native/game.js` and compiles the app;
+`run` does both and opens the game. Try it with `npm run native:orbs`.
+
+### Packaging
+
+`npm run package` in a game makes `build/package/<Name>.app` and a `.zip` of it,
+to hand to someone. It is the engine's native program under the game's name,
+with a copy of what the game ships (`assets/game`) inside. A game may name
+itself in its `package.json`:
+
+```json
+"bruin": { "name": "Bruin Falls", "icon": "assets/source/icon.png", "id": "com.example.bruinfalls" }
+```
+
+The name is also the window's title and where saves go. The icon is a square
+PNG; the id should be one you own before the app is shared.
+
+The app is signed ad hoc: it starts on the Mac that made it, and on others only
+after right clicking it and choosing Open. A developer signature and Apple's
+notarization would remove that.
+
+The game's code is compiled to QuickJS bytecode with its source text left out,
+and stored in a file in the app that does not say what it holds, so the app
+holds no readable JavaScript. This is not encryption. Text in the game, such as
+menu wording and file names, is still readable in it, and someone who inspects the
+running program or disassembles the bytecode can still recover the game's
+logic. See [crates/native/AGENTS.md](crates/native/AGENTS.md).
+
 ## Bloom and color
 
 ```ts
@@ -530,7 +600,7 @@ Two things worth knowing:
 | `crates/api` | The calls the TypeScript API makes, independent of how they are drawn |
 | `crates/render` | The renderer and its shaders, on bgfx |
 | `crates/web` | The browser build |
-| `crates/native` | Runs games without a browser: QuickJS, a window and the same renderer. macOS so far: `npm run native:orbs`, or `npm run package:orbs` for an app |
+| `crates/native` | Runs games without a browser: QuickJS, a window and the same renderer. macOS so far: `npm run native:orbs`, or `npm run package:orbs` for an app. Also the `bruin-native` command (`build`, `run`, `package`) that games use |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |
@@ -566,6 +636,9 @@ npm test               # all of them
 
 ## Current limitations
 
+- The native app runs on macOS only; Windows, Linux and Android need their own
+  builds of the renderer. It has no HTML, so games must use `engine.ui` and
+  `createPainting`. Packaged apps are not notarized.
 - Bodies and characters must not have a parent. Joints, compound shapes and
   collision filtering, which Rapier supports, are not exposed yet.
 - The wasm file is about 1 MB compressed, mostly Rapier.
@@ -583,9 +656,9 @@ npm test               # all of them
 - Scene files cannot describe terrain materials, characters or particles.
   `exportScene` also leaves out physics, and refuses skinned and morphing
   meshes.
-- No audio beyond the sound recorded with a face capture, and no environment
-  maps. Without environment maps, metals look flatter
-  than in model viewers.
+- No engine audio API beyond the sound recorded with a face capture (games use
+  Web Audio in a browser), and no environment maps. Without environment maps,
+  metals look flatter than in model viewers.
 - Particles are untextured discs, unlit and without collisions.
 - Navigation is one flat layer, sampled when built: it does not cover ground
   under a bridge or roof, or follow moving obstacles.
