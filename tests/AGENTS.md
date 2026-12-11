@@ -10,7 +10,7 @@ TypeScript API against the real wasm module and a real WebGL2 context.
 | `painting-sample.mjs` | A painting that the browser and native checks both make, and must make identically |
 | `sdk.test.mjs` | Math, geometry, mesh builder and the `SCENES.md` example through the wasm module, in Node |
 | `samples.mjs` | Renders a folder of models into one image, for visual checks |
-| `native.mjs` | Runs Orb Collector in the native app and checks its screenshot and where the player got to. macOS, and opens a window |
+| `native.mjs` | Runs Orb Collector in the native app and checks its screenshot and where the player got to, and that it packages as an app. macOS, and opens a window |
 | `studio.mjs` | Drives Bruin Studio with a pretend project folder and camera |
 | `studio.test.mjs` | The studio's recording, path and rotation logic, in Node |
 | `assets.test.mjs` | `sdk/bin/assets.mjs` (`bruin-assets`), with a folder standing in for S3 |

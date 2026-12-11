@@ -530,7 +530,7 @@ Two things worth knowing:
 | `crates/api` | The calls the TypeScript API makes, independent of how they are drawn |
 | `crates/render` | The renderer and its shaders, on bgfx |
 | `crates/web` | The browser build |
-| `crates/native` | Runs games without a browser: QuickJS, a window and the same renderer. macOS so far: `npm run native:orbs` |
+| `crates/native` | Runs games without a browser: QuickJS, a window and the same renderer. macOS so far: `npm run native:orbs`, or `npm run package:orbs` for an app |
 | `sdk` | The TypeScript API (npm package `bruin-engine`) |
 | `examples` | One folder per demo |
 | `studio` | Bruin Studio: scenes, models, project files and webcam face capture in the browser |

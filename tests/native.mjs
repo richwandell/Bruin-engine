@@ -63,6 +63,25 @@ for (const [name, moves, ...options] of [
   });
 }
 
+// Packaged as an app, it starts with no arguments, from anywhere, and finds its
+// own game.
+check("a packaged app runs by itself", () => {
+  run(process.execPath, ["sdk/bin/native.mjs", "package", game]);
+  const app = join(game, "build", "package", "Orb Collector.app");
+  const picture = join(output, "native-packaged.png");
+  rmSync(picture, { force: true });
+  const done = spawnSync(
+    join(app, "Contents", "MacOS", "orb-collector"),
+    ["--frames", "60", "--mute", "--data", saves, "--screenshot", picture],
+    { encoding: "utf8", timeout: 60_000, cwd: "/" },
+  );
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(done.stderr, "", "nothing is reported");
+  assert.ok(statSync(picture).size > 100_000, "the picture has little in it");
+  const signed = spawnSync("codesign", ["--verify", "--deep", "--strict", app], { encoding: "utf8" });
+  assert.equal(signed.status, 0, signed.stderr);
+});
+
 // The same painting as in the browser, so the same pixels.
 const painting = join(game, "build", "native", "painting.js");
 writeFileSync(painting, `${readFileSync(bundle, "utf8")}

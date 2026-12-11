@@ -63,8 +63,6 @@ impl App {
         self.window = Some(window.clone());
 
         let bundle = &self.options.bundle;
-        let source = std::fs::read(bundle)
-            .map_err(|e| format!("could not read {}: {e}", bundle.display()))?;
         let host = Host {
             window: Window::new(window.clone()),
             assets: self.options.assets.clone(),
@@ -74,8 +72,10 @@ impl App {
             mute: self.options.mute,
         };
         // The game reads the window's size as it starts.
-        let sized = Game::start(host, "game.js", source, |game| self.resized(game))
-            .map_err(|e| e.to_string())?;
+        let sized = Game::start(host, "game.js", self.options.source.clone(), |game| {
+            self.resized(game)
+        })
+        .map_err(|e| e.to_string())?;
         self.game = Some(sized);
         window.focus_window();
         Ok(())

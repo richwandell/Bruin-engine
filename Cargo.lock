@@ -280,6 +280,7 @@ dependencies = [
  "quote",
  "raw-window-handle",
  "rquickjs",
+ "serde_json",
  "syn 2.0.119",
  "web-audio-api",
  "web-sys",

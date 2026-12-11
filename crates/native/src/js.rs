@@ -8,7 +8,7 @@ use rquickjs::function::Rest;
 use rquickjs::loader::{BuiltinLoader, BuiltinResolver};
 use rquickjs::{
     Array, CatchResultExt, Context, Ctx, Exception, Function, Module, Object, Result, Runtime,
-    TypedArray, Value,
+    TypedArray, Value, WriteOptions,
 };
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -418,7 +418,40 @@ fn report(failed: &Cell<bool>, error: impl std::fmt::Display) {
     failed.set(true);
 }
 
+/// What a compiled bundle starts with, in place of readable source: QuickJS's
+/// own bytecode marker is not distinctive enough to tell a plain script from
+/// one `Module::declare` rejects, so packaging needs its own tag.
+const BYTECODE_MAGIC: &[u8; 4] = b"BRGC";
+
 impl Game {
+    /// Compiles a bundle's source into QuickJS bytecode with the source text
+    /// stripped out, so what ships is not readable as JavaScript. The module
+    /// is not run: only enough of the host is present for `import`s
+    /// (`bruin:wasm`) to resolve.
+    ///
+    /// Debug info (each function's name, and its filename atom) is kept, not
+    /// stripped: `import.meta` is found at run time by looking up a loaded
+    /// module by that filename atom, and `JS_WRITE_OBJ_STRIP_DEBUG` leaves it
+    /// out of the bytecode entirely, which breaks that lookup. It stays as
+    /// line numbers and names, not the source text itself.
+    pub fn compile(name: &str, source: Vec<u8>) -> Result<Vec<u8>> {
+        let runtime = Runtime::new()?;
+        runtime.set_loader(
+            BuiltinResolver::default().with_module("bruin:wasm"),
+            BuiltinLoader::default().with_module("bruin:wasm", WASM_STAND_IN),
+        );
+        let context = Context::full(&runtime)?;
+        let bytes = context.with(|ctx| -> Result<Vec<u8>> {
+            let module = Module::declare(ctx.clone(), name, source)?;
+            let bytes = module.write(WriteOptions {
+                strip_source: true,
+                ..WriteOptions::default()
+            })?;
+            Ok(bytes)
+        })?;
+        Ok([BYTECODE_MAGIC.as_slice(), &bytes].concat())
+    }
+
     /// Starts the bundle, which runs until it first waits for something.
     /// `ready` runs first, to say how large the window is.
     pub fn start(
@@ -458,7 +491,18 @@ impl Game {
         };
         ready(&game);
         game.context.with(|ctx| {
-            if let Err(error) = Module::evaluate(ctx.clone(), name, source).catch(&ctx) {
+            let run = || -> Result<()> {
+                if let Some(bytecode) = source.strip_prefix(BYTECODE_MAGIC.as_slice()) {
+                    // SAFETY: only bytes this program wrote with `compile` carry the
+                    // tag just stripped off, and this is the same QuickJS build.
+                    let module = unsafe { Module::load(ctx.clone(), bytecode)? };
+                    module.eval()?;
+                } else {
+                    Module::evaluate(ctx.clone(), name, source)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = run().catch(&ctx) {
                 report(&game.failed, error);
             }
         });

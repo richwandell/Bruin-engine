@@ -2,7 +2,8 @@
 
 Package `bruin-native`: a program that opens a window and runs a game's bundled
 JavaScript in QuickJS, with the engine's calls going straight to Rust and
-drawing done by [../render](../render/AGENTS.md). macOS only so far.
+drawing done by [../render](../render/AGENTS.md). macOS only so far. `npm run package` in
+a game makes a double-clickable app of it (see Packaging).
 
 ```sh
 npm run native:orbs                                   # bundle Orb Collector and run it
@@ -34,6 +35,40 @@ Options, after the bundle: `--assets <folder>`, `--title <text>`,
 `--screenshot <file.png>`, `--press <KeyW,Space>`, `--mute` (no sound, though
 audio time still passes) and `--data <folder>` (saves). From the build script,
 put them after `--`.
+
+## Packaging
+
+`bruin-native package` (`npm run package` in a game) makes
+`build/package/<Name>.app` and a `.zip` of it: this program, copied in under the
+game's name, with a copy of what the game ships in `Contents/Resources/assets`.
+Started with no game named, the program looks there (`Packaged` in
+`src/main.rs`), so one program serves every game. It is signed ad hoc, which
+makes it start on this Mac and, once downloaded, on others only after right
+clicking it and choosing Open: a developer signature and notarization (Apple's
+paid program) would remove that. It is for the Mac it was built on (Apple
+silicon here).
+
+The game's code and title are not separate files: packaging compiles
+`game.js` to QuickJS bytecode (`bruin-native --compile`, which is
+`Game::compile` in `src/js.rs`) and writes it with the title into
+`Contents/Resources/data.bin`, under a name that does not say what it holds.
+macOS signs an app's exact executable bytes, so the game cannot be appended to
+the program itself (`codesign` rejects that); a resource file is sealed by the
+app's one signature along with everything else in it. This, and compiling to
+bytecode rather than shipping source text, keeps a casual look or `strings`
+from finding the game's logic as JavaScript; it is not encryption, string
+literals (UI text, asset paths) are still stored as plain UTF-8 in the
+bytecode's constant pool, and none of it stops someone who dumps the running
+program's memory or disassembles the bytecode. Debug info (names and line
+numbers, not source text) is kept in the compiled bytecode on purpose: QuickJS
+finds a loaded module for `import.meta` by looking up the filename it read
+from that debug info, and stripping it breaks that lookup (`import.meta`
+throws instead of being `{}` as it is for source loaded directly).
+
+A game's `package.json` may have `"bruin": { "name", "icon", "id" }`: the name
+of the window, app and saves (otherwise the folder's name, capitalized), a
+square PNG for the icon, and a bundle identifier (default `bruin.game.<name>`,
+to be replaced by one the author owns before the app is shared).
 
 ## Bindings
 
@@ -72,4 +107,4 @@ fine; much logic in TypeScript will be felt.
 ## Not there yet
 
 A browser canvas (games paint with `engine.createPainting`), rumble, workers,
-network requests, and packaging as an app to hand to someone.
+network requests, and packaging for anything but macOS.

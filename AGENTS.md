@@ -36,6 +36,7 @@ npm run build        # both, plus every demo
 npm run dev          # build and serve Orb Collector (also dev:orbs, dev:character,
                      # dev:courtyard, dev:studio)
 npm run native:orbs  # Orb Collector in the native app (macOS)
+npm run package:orbs # ... as an app, in examples/orb-collector/build/package
 npm test             # Rust tests, then browser tests
 ```
 
@@ -62,6 +63,7 @@ from here, so the engine is `../../game-engine` from a game. A game consumes the
     "build:web": "tsc -p tsconfig.json && vite build",
     "build:native": "tsc -p tsconfig.json && bruin-native build",
     "native": "bruin-native run",
+    "package": "tsc -p tsconfig.json && bruin-native package",
     "preview": "vite preview",
     "engine:build": "npm --prefix ../../game-engine run build:wasm && npm --prefix ../../game-engine run build:sdk",
     "assets:status": "bruin-assets status",
@@ -188,7 +190,8 @@ while working on the game.
 
 `build:web` makes the site in `dist/`. `build:native` makes
 `build/native/game.js` and compiles the app that runs it; `native` does both and
-opens the game. The native app runs on macOS so far, and has no HTML or HTML
+opens the game; `package` makes `build/package/<Name>.app` and a zip, to hand to
+someone (see [crates/native/AGENTS.md](crates/native/AGENTS.md)). The native app runs on macOS so far, and has no HTML or HTML
 canvas: draw menus and HUDs with `engine.ui` and textures with
 `engine.createPainting`. Ignore `build/` in Git.
 

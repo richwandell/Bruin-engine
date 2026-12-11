@@ -18,6 +18,7 @@
     "dev:courtyard": "npm run build:wasm && npm run build:sdk && npm run dev -w courtyard",
     "dev:studio": "npm run build:wasm && npm run build:sdk && npm run dev -w bruin-studio",
     "native:orbs": "npm run build:sdk && node sdk/bin/native.mjs run examples/orb-collector",
+    "package:orbs": "npm run build:sdk && node sdk/bin/native.mjs package examples/orb-collector",
     "record": "./scripts/record-audio.swift",
     "test:rust": "cargo test",
     "test:sdk": "npm run build:sdk && node --test \"tests/*.test.mjs\"",
