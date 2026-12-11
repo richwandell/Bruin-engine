@@ -7,11 +7,15 @@
     "assets": "node setup.mjs",
     "dev": "node setup.mjs && vite",
     "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop": "node setup.mjs && npm run build && electron electron/main.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.3",
     "@webxr-input-profiles/assets": "1.0.20",
     "bruin-engine": "*"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
   }
 }

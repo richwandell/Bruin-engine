@@ -25,7 +25,9 @@
     "test:browser": "npm run build && node tests/smoke.mjs",
     "test:studio": "npm run build:sdk && npm run assets -w bruin-studio && npm run build -w bruin-studio && node tests/studio.mjs",
     "test:native": "npm run build:sdk && node tests/native.mjs",
-    "test": "npm run test:rust && npm run test:browser && node --test \"tests/*.test.mjs\" && npm run test:studio && npm run test:native"
+    "test": "npm run test:rust && npm run test:browser && node --test \"tests/*.test.mjs\" && npm run test:studio && npm run test:native",
+    "dev:studio:app": "npm run build:wasm && npm run build:sdk && npm run desktop -w bruin-studio",
+    "test:studio-desktop": "npm run build:sdk && npm run assets -w bruin-studio && npm run build -w bruin-studio && node tests/studio-desktop.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.65.1",

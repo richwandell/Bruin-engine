@@ -1,7 +1,8 @@
 // The courtyard demo, copied into the browser's own storage so that it can be
 // opened without picking a folder. Its files are served by the studio.
 
-import { Project } from "./project.js";
+import { BrowserProject } from "./browser-project.js";
+import type { Project } from "./project.js";
 
 export async function sampleProject(): Promise<Project> {
   const base = new URL("sample/", document.baseURI);
@@ -25,5 +26,5 @@ export async function sampleProject(): Promise<Project> {
     await writable.write(await (await get(path)).blob());
     await writable.close();
   }
-  return new Project(root);
+  return new BrowserProject(root);
 }

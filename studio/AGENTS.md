@@ -12,6 +12,27 @@ npm run test:studio         # build, then tests/studio.mjs in headless Chrome
 
 Opening a folder needs Chrome or Edge (the File System Access API).
 
+## Desktop app
+
+The same page in an Electron window, with the project read from disk by the
+app's main process instead of the browser's folder picker. Everything the page
+does is unchanged; the desktop is where features a browser cannot do (running
+builds, watching files, writing scenes) will go.
+
+```sh
+npm run dev:studio:app      # from the repository root: build the engine, then open the app
+npm run test:studio-desktop # opens a window and checks the above
+```
+
+`electron/main.mjs` serves `dist/` as `bruin://studio/` (a secure origin, so the
+camera and wasm work), answers the page's folder calls, and cancels every
+request to another server. `electron/preload.cjs` exposes those calls as
+`window.bruinDesktop` and nothing else: the page has no Node. The main process
+reaches only the folder the user picked, refuses paths that leave it, and only
+answers the studio's own page. `src/desktop-project.ts` is the `Project` that
+uses them, and `src/opener.ts` picks it over the browser's when
+`window.bruinDesktop` exists. Not packaged as an installable app yet.
+
 ## Screens
 
 - **Editor:** hierarchy and project files on the left, the open file in the
@@ -36,7 +57,10 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
 | `src/viewport.ts` | The one 3D view: loading, orbit camera, grid, selection, picking, play and stop |
 | `src/panels/` | `hierarchy`, `inspector`, `assets`, `documents` (previews), `console` |
 | `src/ui/` | The tree used for entities and files, and the icons |
-| `src/project.ts` | The folder on disk: list, read, create; reopening the last one |
+| `src/project.ts` | `Project`, the interface the studio uses for a game's folder (list, read, create). No browser APIs |
+| `src/desktop-project.ts`, `src/opener.ts` | `Project` for the desktop app, and the choice between it and the browser's way of opening one |
+| `electron/` | The desktop app: `main.mjs` (window, `bruin://` page server, folder calls, blocking requests), `preload.cjs` |
+| `src/browser-project.ts` | `BrowserProject`: the folder through the File System Access API; picking and reopening the last one. |
 | `src/sample.ts` | Copies the courtyard demo into the browser's storage as a sample project |
 | `src/shapes.ts` | Whether a model has morph targets, from its description alone |
 | `src/paths.ts`, `src/math.ts` | File paths, and rotations as degrees |
@@ -73,7 +97,8 @@ deselects. Putting fog aside is only the studio's view: the file keeps it.
 - A scene file open in the editor is reloaded when it changes on disk, keeping
   the view. Changes to the files it refers to are not watched.
 - There is one 3D canvas. It moves to the Face capture screen and back.
-- `recording.ts`, `paths.ts`, `math.ts` and `shapes.ts` use no browser or engine APIs, so
+- Panels take a `Project`, never `BrowserProject`: only `main.ts` and `sample.ts` build one.
+- `project.ts`, `recording.ts`, `paths.ts`, `math.ts` and `shapes.ts` use no browser or engine APIs, so
   that `tests/studio.test.mjs` can run them in Node. An import between such files
   keeps its `.ts` extension.
 - Engine behavior belongs in the engine, not here.

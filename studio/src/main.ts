@@ -12,7 +12,9 @@ import { clearDocument, showDocument } from "./panels/documents.js";
 import { Hierarchy } from "./panels/hierarchy.js";
 import { Inspector, type Recording } from "./panels/inspector.js";
 import { baseName, beside, isModel, isScene } from "./paths.ts";
-import { lastFolder, pickProject, Project, quiet, reopen, supported, type Entry } from "./project.js";
+import { BrowserProject } from "./browser-project.js";
+import { opener } from "./opener.js";
+import { quiet, type Entry, type Project } from "./project.js";
 import { sampleProject } from "./sample.js";
 import { hasShapes } from "./shapes.ts";
 import { Tree, type TreeNode } from "./ui/tree.js";
@@ -500,7 +502,7 @@ function wire(): void {
   for (const holder of document.querySelectorAll<HTMLElement>("[data-icon]")) {
     holder.prepend(icon(holder.dataset.icon as IconName));
   }
-  const picking = () => void attempt(async () => showProject(await pickProject()));
+  const picking = () => void attempt(async () => showProject(await opener.pick()));
   byId("open").onclick = picking;
   byId("welcome-open").onclick = picking;
   byId("project-button").onclick = () =>
@@ -619,18 +621,18 @@ clearAssets();
 playButtons();
 void showHome();
 
-if (!supported()) {
+if (!opener.available) {
   for (const id of ["open", "welcome-open"]) byId<HTMLButtonElement>(id).disabled = true;
   log("warning", "This browser cannot open folders: use Chrome or Edge. The sample and face " +
     "capture still work.");
 } else {
   log("info", "Ready");
-  void lastFolder().then((folder) => {
+  void opener.last().then((folder) => {
     if (!folder || project) return;
     const button = byId<HTMLButtonElement>("reopen");
     button.replaceChildren(icon("refresh"), `Reopen ${folder.name}`);
     button.hidden = false;
-    button.onclick = () => void attempt(async () => showProject(await reopen(folder)));
+    button.onclick = () => void attempt(async () => showProject(await folder.open()));
   });
 }
 
@@ -646,4 +648,4 @@ declare global {
   }
 }
 
-window.studio = { open: (root) => showProject(new Project(root)), viewport, capture, hands };
+window.studio = { open: (root) => showProject(new BrowserProject(root)), viewport, capture, hands };
